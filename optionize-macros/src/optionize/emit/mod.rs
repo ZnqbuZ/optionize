@@ -131,20 +131,23 @@ impl Mapping {
         let (krate, ty) = (&self.krate, &self.info);
         let info = field.info(krate);
         span!(field.span);
-        let boxed = q! { #krate::__private::alloc::boxed::Box::new };
+        // `Into` rather than `Box::new` so an error type that is not itself
+        // `core::error::Error` still works when it converts into the boxed source,
+        // such as `anyhow::Error`.
+        let into = q! { ::core::convert::Into::into };
         match failure {
             Failure::Nested => q! {
                 errors.extend(::core::iter::IntoIterator::into_iter(#error).map(|error| #krate::Error::Nested {
                     ty: #ty,
                     field: #info,
-                    source: #boxed(error) as _,
+                    source: #into(error),
                 }));
             },
             Failure::Convert => q! {
                 errors.push(#krate::Error::Convert {
                     ty: #ty,
                     field: #info,
-                    source: #boxed(#error) as _,
+                    source: #into(#error),
                 });
             },
         }

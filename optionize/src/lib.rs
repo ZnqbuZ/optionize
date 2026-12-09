@@ -628,7 +628,9 @@
 //!
 //! `with(try_from = function)` converts the object's value into the subject's and
 //! may fail: the function takes the value and returns `Result<Field, E>`, where
-//! `E: Error + Send + Sync + 'static`. A bare `with(try_from)` uses `TryFrom`.
+//! `E: Into<Box<dyn Error + Send + Sync + 'static>>`, so an error type that is not
+//! itself `Error`, such as `anyhow::Error`, works too. A bare `with(try_from)` uses
+//! `TryFrom`.
 //! Under `subject = ...`, the same option is spelled `try_into`. Only this direction
 //! may fail; downgrading still uses `into` or `From`.
 //!

@@ -208,7 +208,7 @@ impl Mapping {
         };
         let receiver = Receiver::new(borrow, &base, &names);
         let hidden = Hidden::new(&ident, &names);
-        let bounds = Bounds::new(common, &fields, &receiver);
+        let bounds = Bounds::new(common, &fields, &receiver, &krate);
         let types = Types {
             target: match &receiver {
                 Receiver::Owned => object.clone(),
@@ -366,7 +366,7 @@ impl Bounds {
         common
     }
 
-    fn new(common: WhereClause, fields: &[FieldIr], receiver: &Receiver) -> Self {
+    fn new(common: WhereClause, fields: &[FieldIr], receiver: &Receiver, krate: &Crate) -> Self {
         let fallible = fields.iter()
             .filter_map(|field| {
                 let conversion = field.conversion()?;
@@ -377,7 +377,9 @@ impl Bounds {
                 span!(field.span);
                 Some([
                     pq! { #ty: ::core::convert::TryFrom<#object> },
-                    pq! { <#ty as ::core::convert::TryFrom<#object>>::Error: ::core::error::Error + ::core::marker::Send + ::core::marker::Sync + 'static },
+                    // The error is stored as a boxed source; an error type that
+                    // is not `core::error::Error` can still convert into it.
+                    pq! { <#ty as ::core::convert::TryFrom<#object>>::Error: ::core::convert::Into<#krate::__private::alloc::boxed::Box<dyn ::core::error::Error + ::core::marker::Send + ::core::marker::Sync + 'static>> },
                 ])
             })
             .flatten()

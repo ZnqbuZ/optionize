@@ -409,3 +409,82 @@ fn public_structs_can_stage_private_field_types() {
     assert_eq!(private::load("7").unwrap(), 7);
     assert!(private::load("x").is_err());
 }
+
+fn parse_anyhow(raw: String) -> anyhow::Result<u16> {
+    raw.parse().map_err(anyhow::Error::from)
+}
+
+#[optionized]
+#[derive(Debug, PartialEq)]
+struct AnyhowConverted {
+    #[optionize(as = String, with(try_from = parse_anyhow, into = |port: u16| port.to_string()))]
+    port: u16,
+}
+
+#[test]
+fn anyhow_errors_need_not_implement_error() {
+    assert_eq!(
+        AnyhowConvertedOptional {
+            port: Some("7".into())
+        }
+        .upgrade()
+        .unwrap()
+        .port,
+        7
+    );
+    let errors = AnyhowConvertedOptional {
+        port: Some("x".into()),
+    }
+    .upgrade()
+    .unwrap_err();
+    assert_eq!(converted(&errors), ["port"]);
+    assert!(std::error::Error::source(&errors[0]).is_some());
+}
+
+mod anyhow_try_from {
+    #[derive(Debug)]
+    pub struct Raw(pub String);
+    #[derive(Debug)]
+    pub struct Port(pub u16);
+
+    impl TryFrom<Raw> for Port {
+        type Error = anyhow::Error;
+
+        fn try_from(raw: Raw) -> Result<Self, Self::Error> {
+            raw.0.parse().map(Self).map_err(anyhow::Error::from)
+        }
+    }
+
+    impl From<Port> for Raw {
+        fn from(port: Port) -> Self {
+            Self(port.0.to_string())
+        }
+    }
+}
+
+#[optionized]
+#[derive(Debug)]
+struct BareAnyhow {
+    #[optionize(as = anyhow_try_from::Raw, with(try_from))]
+    port: anyhow_try_from::Port,
+}
+
+#[test]
+fn bare_try_from_accepts_anyhow_errors() {
+    assert_eq!(
+        BareAnyhowOptional {
+            port: Some(anyhow_try_from::Raw("7".into()))
+        }
+        .upgrade()
+        .unwrap()
+        .port
+        .0,
+        7
+    );
+    let errors = BareAnyhowOptional {
+        port: Some(anyhow_try_from::Raw("x".into())),
+    }
+    .upgrade()
+    .unwrap_err();
+    assert_eq!(converted(&errors), ["port"]);
+}
