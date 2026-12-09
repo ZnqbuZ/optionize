@@ -67,8 +67,8 @@ You can customize the generated struct and its fields using the `#[optionize(...
 
 ### Struct Attributes
 
-- `#[optionize(name = "CustomPrefix{}CustomSuffix")]`: Set the name of the generated optionized struct. `{}` will be replaced with the original struct name.
-- `#[optionize(object = pb::Config::<Value>)]` or `#[optionize(object = "pb::{}Optional<Value>")]`: Use an existing struct through an unquoted type path or a string template. In strings, `{}` is replaced with the subject's name. Write generic arguments explicitly; unquoted generic paths use `::<Value>`. The subject must be local when the object is from another crate.
+- `#[optionize(name = "CustomPrefix{}CustomSuffix")]`: Set the name of the generated optionized struct. `{}` will be replaced with the original struct name. A leading `&`, as in `"&{}Raw"`, makes the object *borrowed*: `TryPatch`, `Patch`, and `Optionized` are implemented for `&Object`, so `(&raw).upgrade()` and `subject.try_load(&raw)` leave the raw data with the caller after a failed conversion. `"&'a {}Raw"` names the lifetime. The owned struct keeps `PartialOptionized`, `Schema`, and `Retain`. Plain fields must be `Clone`; conversion functions receive `&'o Raw`; nested objects must be borrowed too.
+- `#[optionize(object = pb::Config::<Value>)]` or `#[optionize(object = "pb::{}Optional<Value>")]`: Use an existing struct through an unquoted type path or a string template. In strings, `{}` is replaced with the subject's name. Write generic arguments explicitly; unquoted generic paths use `::<Value>`. The subject must be local when the object is from another crate. `object = &wire::Config` or `object = "&'o wire::Config"` borrows the object like `name = "&{}.."` does; a lifetime requires the quoted form. A lifetime that is a parameter of the struct lets the subject borrow from the object, as in `struct Config<'o> { #[optionize(as = String, with(from = String::as_str))] name: &'o str }`.
 - `#[optionize(subject = model::Config)]` or `#[optionize(subject = "model::Config")]`: Treat the annotated struct as the optionized object of an existing subject. Write its fields as `Option<Value>` yourself; aliases for `Option<Value>` also work. The subject may come from another crate; see the example below. A qualified path such as `<T as Trait>::Assoc` is rejected; name the struct or a type alias for it.
 - `#[optionize(attrs(derive(Debug, Default)))]`: Replace the attributes inherited by the generated struct. Select original attributes with `+path` or `..`, and exclude them with `-path`.
 - `#[optionize(partial(upgradable))]`: By default, the generated struct implements `PartialOptionized`, `Patch`, `TryPatch`, and `Optionized`. If you only want partial updates and don't need upgrading, use `#[optionize(partial)]`. If you want both while using `partial` specific features (like `skip`), use `#[optionize(partial(upgradable))]`.
@@ -354,6 +354,7 @@ the annotated field already supplies its nested object type.
 - `Error` has a new `Convert` variant; exhaustive matches need an arm for it.
 - `TryPatch::PatchErrors` must yield `Error + Send + Sync + 'static` items, like `UpgradeErrors`; generated objects use `ErrorCollection`.
 - New: fallible conversions with `with(try_from = ...)` (`try_into` under `subject = ...`). Objects using them, and parents nesting such objects, implement `TryPatch` but not `Patch`.
+- New: borrowed objects with `name = "&{}Raw"` or `object = &wire::Config`. `Optionized`, `TryPatch`, and `Patch` are implemented for `&Object`, so `upgrade()` and `try_patch()` do not consume the raw data; plain fields are cloned and conversion functions receive `&'o Raw`.
 
 ### Migrating to 0.5
 

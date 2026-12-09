@@ -38,6 +38,7 @@ CASES = {
     "try_from_from": ("`try_from` cannot be combined with `from`", "try_from"),
     "try_into_forward": ("`try_into` would make downgrading fallible", "try_into"),
     "try_from_reverse": ("`try_from` would make downgrading fallible", "try_from"),
+    "object_mutable": ("a borrowed object cannot be mutable", "mut"),
 }
 
 

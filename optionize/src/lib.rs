@@ -13,6 +13,7 @@
 //! - [Flattened fields](#flattened-fields)
 //! - [Nested patches](#nested-patches)
 //! - [Existing objects and external subjects](#existing-objects-and-external-subjects)
+//! - [Borrowed objects](#borrowed-objects)
 //! - [Retaining changes](#retaining-changes)
 //! - [Validation and errors](#validation-and-errors)
 //! - [Crate paths](#crate-paths)
@@ -634,8 +635,8 @@
 //! [`Optionized::validate`] checks completeness only and never converts. `upgrade()`
 //! runs every conversion before returning and reports each failure as an
 //! [`Error::Convert`] of its field. A missing field with a `default` is not converted.
-//! Since `upgrade()` consumes the patch, keep a clone if the raw values must survive a
-//! failed conversion.
+//! Since `upgrade()` consumes the patch, use a [borrowed object](#borrowed-objects) if
+//! the raw values must survive a failed conversion.
 //!
 //! An object with a fallible conversion implements [`TryPatch`] but not [`Patch`], so
 //! it is applied with `try_patch` or `try_load`. Staging converts every field before
@@ -816,6 +817,93 @@
 //! struct-level `name`, or struct-level `attrs`. The object alone implements
 //! [`PartialOptionized`], [`Patch`], and [`TryPatch`]; the subject receives [`Optionizable`] methods and a
 //! [`Schema`] for borrowed comparisons.
+//!
+//! ## Borrowed objects
+//!
+//! `upgrade()` and `try_patch()` consume the object, so a failed conversion loses the
+//! raw data. A **borrowed object** implements [`Optionized`], [`TryPatch`], and
+//! [`Patch`] for `&Object` instead of `Object`: nothing is moved out, the caller keeps
+//! the raw value to correct and retry, and the subject may borrow from it. The owned
+//! struct keeps [`PartialOptionized`] (`optionize`, `merge`), [`Schema`], and
+//! [`Retain`], and subjects still `downgrade()` into it.
+//!
+//! Write a `&` before the generated name, as in `name = "&{}Raw"`, or before an
+//! existing object, as in `object = &wire::Config`. `&mut` is rejected. Then call the
+//! operations on a reference, or pass one to `load` and `try_load`:
+//!
+//! ```rust
+//! use optionize::{optionized, Optionizable, Optionized};
+//!
+//! #[optionized]
+//! #[optionize(name = "&{}Raw")]
+//! #[derive(Debug, PartialEq)]
+//! struct Config {
+//!     name: String,
+//!     #[optionize(as = String, with(
+//!         try_from = |raw: &String| raw.parse::<u16>(),
+//!         into = |port| port.to_string(),
+//!     ))]
+//!     port: u16,
+//! }
+//!
+//! let mut raw = ConfigRaw { name: Some("node".into()), port: Some("http".into()) };
+//! assert!((&raw).upgrade().is_err());
+//! raw.port = Some("80".into()); // The raw value survived the failure.
+//! let config = (&raw).upgrade().unwrap();
+//! assert_eq!(config, Config { name: "node".into(), port: 80 });
+//!
+//! let mut other = Config { name: "other".into(), port: 1 };
+//! other.try_load(&raw).unwrap(); // The same raw value patches any number of subjects.
+//! assert_eq!(other, config);
+//! ```
+//!
+//! Since the raw value cannot be moved out of a borrow:
+//!
+//! - A plain field is cloned, which requires `Clone` of its type. Only the three
+//!   borrowed implementations require it; the owned operations do not.
+//! - A conversion function receives `&'o Raw` instead of `Raw`, as in
+//!   `with(from = String::as_str)` or `try_from = |raw: &String| ..`, and its result may
+//!   borrow from the object. A conversion without a function is cloned first and then
+//!   converted with `From<Raw>` or `TryFrom<Raw>`, which requires `Raw: Clone`.
+//! - A nested object is reached through its own borrowed implementation, so it must
+//!   be a borrowed object too: `nest = ChildRaw` requires `&ChildRaw: Optionized<Child>`,
+//!   `TryPatch<Child>`, and, for the parent's `Patch`, `Patch<Child>`.
+//! - `default` callbacks keep the signature `fn(&Object) -> Value`, taking the owned
+//!   struct, not a reference to the reference.
+//!
+//! ```compile_fail,E0277
+//! use optionize::optionized;
+//! struct Token; // Deliberately has no Clone implementation.
+//! #[optionized]
+//! #[optionize(name = "&{}Raw")]
+//! struct Config { token: Token }
+//! let raw = ConfigRaw { token: Some(Token) };
+//! let _ = optionize::Optionized::<Config>::upgrade(&raw);
+//! ```
+//!
+//! A lifetime after the `&` names the borrow, as in `name = "&'a {}Raw"`; a lifetime
+//! needs the quoted form for `object`, since `&'o path` is not an expression. A
+//! lifetime that is a parameter of the struct is used as it is, which lets the subject
+//! borrow from the object. Otherwise, or when it is elided, the implementations declare
+//! an extra lifetime parameter.
+//!
+//! ```rust
+//! use optionize::{optionized, Optionized};
+//! mod wire {
+//!     pub struct Config { pub name: Option<String> }
+//! }
+//!
+//! #[optionized]
+//! #[optionize(object = "&'o wire::Config")]
+//! struct Config<'o> {
+//!     #[optionize(as = String, with(from = String::as_str, into = |name| name.to_owned()))]
+//!     name: &'o str,
+//! }
+//!
+//! let raw = wire::Config { name: Some("node".into()) };
+//! let config = (&raw).upgrade().unwrap(); // Borrows `raw`.
+//! assert_eq!(config.name, "node");
+//! ```
 //!
 //! ## Retaining changes
 //!
@@ -1054,12 +1142,18 @@ extern crate self as optionize;
 /// Use `#[optionized(crate = path)]` to override automatic crate-path detection.
 ///
 /// - `name`: Overrides the generated struct's name. Use `{}` as a placeholder for the original struct name.
+///   A leading `&`, as in `"&{}Raw"`, makes the object borrowed: `TryPatch`, `Patch`, and `Optionized`
+///   are implemented for `&Object` so that `upgrade` and `try_patch` do not consume the raw data.
+///   `"&'a {}Raw"` names the lifetime. See [Borrowed objects](crate#borrowed-objects).
 /// - `object`: Uses a user-defined optionized struct instead of generating one. The macro will only generate
 ///   trait implementations and will expect your object struct to match the fields it would normally generate.
 ///   Accepts a string template (`"pb::{}Optional<Value>"`) or an unquoted type path
 ///   (`pb::Config::<Value>`). In strings, `{}` is replaced with the subject's name.
 ///   Generic arguments must be explicit; unquoted generic paths use `::<Value>`.
 ///   This cannot be combined with `subject`, `name`, `attrs`, or `partial(marked)`.
+///   `object = &path` or `object = "&'o path"` borrows the object like `name = "&{}.."` does;
+///   a lifetime requires the quoted form. A lifetime that is a parameter of the struct
+///   lets the subject borrow from the object.
 /// - `subject`: Treats the annotated local struct as the object of an existing
 ///   subject, which may come from another crate. Declare ordinary object fields
 ///   as `Option<Value>` (aliases also work). Accepts the same string-template and

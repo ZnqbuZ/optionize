@@ -1,11 +1,12 @@
 use darling::util::Override;
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, format_ident};
-use syn::Type;
+use syn::spanned::Spanned;
+use syn::{Lifetime, Member, Type};
 
 use super::args::FunctionArg;
 use super::field::{DefaultRule, FieldIr, FieldStrategy, UpgradeConversion};
-use super::utils::{member_to_string, span};
+use super::utils::{member_to_string, qs, span};
 
 macro_rules! expand {
     ($target:expr => { $($field:ident $(: $bind:pat)?),* $(,)? }) => {
@@ -20,6 +21,57 @@ macro_rules! expand {
 
         span!(*span);
     };
+}
+
+/// How the `Validate`, `Upgrade`, `Stage`, and `Patch` implementations reach the
+/// object: by value, or through `&'o Object` when it is borrowed.
+#[derive(Clone, Copy)]
+pub(super) struct Access<'t> {
+    /// The object's type, without the reference.
+    pub(super) object: &'t TokenStream,
+    /// The lifetime of the reference when the object is borrowed.
+    pub(super) borrow: Option<&'t Lifetime>,
+}
+
+impl Access<'_> {
+    /// `ty`, or `&'o ty` when borrowed: the type through which a nested object
+    /// implements the traits, and the parameter of a conversion function.
+    pub(super) fn reference(&self, ty: &Type) -> TokenStream {
+        reference(ty, self.borrow)
+    }
+
+    /// A field of `self` as the place to read from: moved out of an owned object,
+    /// but only borrowed from a borrowed one.
+    fn field(&self, span: Span, this: &Ident, member: &Member) -> TokenStream {
+        if self.borrow.is_some() {
+            qs! { span => &#this.#member }
+        } else {
+            qs! { span => #this.#member }
+        }
+    }
+
+    /// A plain value: borrowed objects clone it, as they cannot move it out.
+    fn plain(&self, span: Span, value: TokenStream) -> TokenStream {
+        clone_borrowed(span, &value, self.borrow)
+    }
+
+    /// The argument of a default callback, which takes `&Object` either way.
+    fn callback(&self, span: Span, this: &Ident) -> TokenStream {
+        if self.borrow.is_some() {
+            qs! { span => #this }
+        } else {
+            qs! { span => &#this }
+        }
+    }
+}
+
+/// `ty`, or `&'o ty` for a borrow.
+pub(super) fn reference(ty: &Type, borrow: Option<&Lifetime>) -> TokenStream {
+    // Spans of the user's type keep errors on the user's tokens.
+    match borrow {
+        Some(lifetime) => qs! { ty.span() => &#lifetime #ty },
+        None => qs! { ty.span() => #ty },
+    }
 }
 
 pub(super) struct View<'f> {
@@ -170,6 +222,7 @@ impl ToTokens for Optionize<'_, '_> {
                 from: ty,
                 into: &convert.ty,
                 value: q! { #subject.#original },
+                borrow: None,
             }
             .into_token_stream()
         } else {
@@ -188,6 +241,7 @@ impl ToTokens for Optionize<'_, '_> {
 pub(super) struct Patch<'f, 'i> {
     pub(super) field: &'f FieldIr,
     pub(super) subject: &'i Ident,
+    pub(super) access: Access<'i>,
 }
 
 impl ToTokens for Patch<'_, '_> {
@@ -213,10 +267,12 @@ impl ToTokens for Patch<'_, '_> {
 
         let this = format_ident!("self", span = Span::mixed_site());
         let subject = self.subject;
+        let access = self.access;
+        let place = access.field(self.field.span, &this, optionized);
         let patch = if *wrap {
             q! { v }
         } else {
-            q! { #this.#optionized }
+            place.clone()
         };
         let patch = if let Some(convert) = convert {
             // Only objects that cannot fail to patch use this generator.
@@ -229,19 +285,23 @@ impl ToTokens for Patch<'_, '_> {
                 from: &convert.ty,
                 into: ty,
                 value: patch,
+                borrow: access.borrow,
             }
             .into_token_stream()
+        } else if nest.is_none() {
+            access.plain(self.field.span, patch)
         } else {
             patch
         };
         let patch = if let Some(nest) = nest {
+            let nest = access.reference(nest);
             q! { <#nest as #krate::Patch<#ty>>::patch(#patch, &mut #subject.#original); }
         } else {
             q! { #subject.#original = #patch; }
         };
         let patch = if *wrap {
             q! {
-                if let Option::Some(v) = #this.#optionized {
+                if let Option::Some(v) = #place {
                     #patch
                 }
             }
@@ -299,6 +359,15 @@ impl ToTokens for Merge<'_, '_> {
     }
 }
 
+/// A value that `From` or `TryFrom` takes by value: cloned out of a borrow.
+fn clone_borrowed(span: Span, value: &TokenStream, borrow: Option<&Lifetime>) -> TokenStream {
+    if borrow.is_some() {
+        qs! { span => ::core::clone::Clone::clone(#value) }
+    } else {
+        value.clone()
+    }
+}
+
 /// The `FieldInfo` naming a field in the errors it causes.
 fn field_info(field: &FieldIr) -> TokenStream {
     expand! { field => { krate, original, optionized } }
@@ -335,6 +404,7 @@ pub(super) struct Validate<'f, 't, 'i> {
     pub(super) info: &'t TokenStream,
     pub(super) failed: &'i Ident,
     pub(super) errors: &'i Ident,
+    pub(super) access: Access<'i>,
 }
 
 impl ToTokens for Validate<'_, '_, '_> {
@@ -363,10 +433,15 @@ impl ToTokens for Validate<'_, '_, '_> {
         let failed = self.failed;
         let errors = self.errors;
         let validate = nest.as_ref().map(|nest| {
-            let value = if *wrap {
-                q! { #local }
-            } else {
-                q! { &#this.#optionized }
+            let borrowed = self.access.borrow.is_some();
+            let nest = self.access.reference(nest);
+            // `validate` takes `&self`, which is a reference to the reference of
+            // a borrowed child.
+            let value = match (*wrap, borrowed) {
+                (true, false) => q! { #local },
+                (true, true) => q! { &#local },
+                (false, false) => q! { &#this.#optionized },
+                (false, true) => q! { &&#this.#optionized },
             };
             let error = format_ident!("error", span = Span::mixed_site());
             let extend = extend_nested(self.field, info, errors, &error);
@@ -408,6 +483,7 @@ pub(super) struct Upgrade<'f, 't, 'i> {
     pub(super) field: &'f FieldIr,
     pub(super) info: &'t TokenStream,
     pub(super) errors: &'i Ident,
+    pub(super) access: Access<'i>,
 }
 
 impl ToTokens for Upgrade<'_, '_, '_> {
@@ -423,10 +499,12 @@ impl ToTokens for Upgrade<'_, '_, '_> {
             return;
         };
         let this = format_ident!("self", span = Span::mixed_site());
+        let access = self.access;
+        let place = access.field(self.field.span, &this, optionized);
         let value = if *wrap {
             q! { value }
         } else {
-            q! { #this.#optionized }
+            place.clone()
         };
         let value = if let Some(nest) = nest {
             // A default callback can change a sibling's shared interior state, so
@@ -434,6 +512,7 @@ impl ToTokens for Upgrade<'_, '_, '_> {
             // `validate` does and let the other fields report theirs.
             let error = format_ident!("error", span = Span::mixed_site());
             let extend = extend_nested(self.field, self.info, self.errors, &error);
+            let nest = access.reference(nest);
             q! {
                 match <#nest as #krate::Optionized<#ty>>::upgrade(#value) {
                     ::core::result::Result::Ok(value) => Option::Some(value),
@@ -443,6 +522,8 @@ impl ToTokens for Upgrade<'_, '_, '_> {
                     }
                 }
             }
+        } else if convert.is_none() {
+            access.plain(self.field.span, value)
         } else {
             value
         };
@@ -454,6 +535,7 @@ impl ToTokens for Upgrade<'_, '_, '_> {
                     from: &convert.ty,
                     into: ty,
                     value,
+                    borrow: access.borrow,
                 }
                 .into_token_stream(),
                 UpgradeConversion::Fallible(function) => TryConvert {
@@ -463,6 +545,7 @@ impl ToTokens for Upgrade<'_, '_, '_> {
                     value,
                     info: self.info,
                     errors: self.errors,
+                    borrow: access.borrow,
                 }
                 .into_token_stream(),
             }
@@ -483,7 +566,7 @@ impl ToTokens for Upgrade<'_, '_, '_> {
                 q! { unreachable!("validated field is missing") }
             };
             q! {
-                match #this.#optionized {
+                match #place {
                     Option::Some(value) => #value,
                     Option::None => #missing,
                 }
@@ -501,6 +584,7 @@ pub(super) struct Stage<'f, 't, 'i> {
     pub(super) field: &'f FieldIr,
     pub(super) info: &'t TokenStream,
     pub(super) errors: &'i Ident,
+    pub(super) access: Access<'i>,
 }
 
 impl ToTokens for Stage<'_, '_, '_> {
@@ -515,15 +599,18 @@ impl ToTokens for Stage<'_, '_, '_> {
             return;
         };
         let this = format_ident!("self", span = Span::mixed_site());
+        let access = self.access;
+        let place = access.field(self.field.span, &this, optionized);
         let value = if *wrap {
             q! { value }
         } else {
-            q! { #this.#optionized }
+            place.clone()
         };
         let staged = match (nest, convert) {
             (Some(nest), _) => {
                 let error = format_ident!("error", span = Span::mixed_site());
                 let extend = extend_nested(self.field, self.info, self.errors, &error);
+                let nest = access.reference(nest);
                 q! {
                     match <#nest as #krate::TryPatch<#ty>>::stage(#value) {
                         ::core::result::Result::Ok(value) => Option::Some(value),
@@ -534,7 +621,7 @@ impl ToTokens for Stage<'_, '_, '_> {
                     }
                 }
             }
-            (None, None) => value,
+            (None, None) => access.plain(self.field.span, value),
             (None, Some(convert)) => match &convert.upgrade {
                 UpgradeConversion::Infallible(function) => Convert {
                     span: self.field.span,
@@ -542,6 +629,7 @@ impl ToTokens for Stage<'_, '_, '_> {
                     from: &convert.ty,
                     into: ty,
                     value,
+                    borrow: access.borrow,
                 }
                 .into_token_stream(),
                 UpgradeConversion::Fallible(function) => TryConvert {
@@ -551,6 +639,7 @@ impl ToTokens for Stage<'_, '_, '_> {
                     value,
                     info: self.info,
                     errors: self.errors,
+                    borrow: access.borrow,
                 }
                 .into_token_stream(),
             },
@@ -559,13 +648,13 @@ impl ToTokens for Stage<'_, '_, '_> {
         // hence the extra layer for it; `Finish` removes it.
         let staged = match (*wrap, self.field.can_fail()) {
             (true, true) => q! {
-                match #this.#optionized {
+                match #place {
                     Option::Some(value) => Option::map(#staged, Option::Some),
                     Option::None => Option::Some(Option::None),
                 }
             },
             (true, false) => q! {
-                match #this.#optionized {
+                match #place {
                     Option::Some(value) => Option::Some(#staged),
                     Option::None => Option::None,
                 }
@@ -595,16 +684,22 @@ impl ToTokens for Finish<'_> {
 }
 
 /// A staged field of the struct behind `TryPatch::Staged`.
-pub(super) struct StagedTy<'f>(pub(super) &'f FieldIr);
+pub(super) struct StagedTy<'f> {
+    pub(super) field: &'f FieldIr,
+    pub(super) access: Access<'f>,
+}
 
 impl ToTokens for StagedTy<'_> {
     fn to_tokens(&self, tokens: &mut TokenStream) {
-        expand! { self.0 => { krate, ty, strategy, local } }
+        expand! { self.field => { krate, ty, strategy, local } }
         let FieldStrategy::Optionize { wrap, nest, .. } = strategy else {
             return;
         };
         let staged = match nest {
-            Some(nest) => q! { <#nest as #krate::TryPatch<#ty>>::Staged },
+            Some(nest) => {
+                let nest = self.access.reference(nest);
+                q! { <#nest as #krate::TryPatch<#ty>>::Staged }
+            }
             // A conversion happens while staging.
             None => q! { #ty },
         };
@@ -620,6 +715,7 @@ impl ToTokens for StagedTy<'_> {
 pub(super) struct Apply<'f, 'i> {
     pub(super) field: &'f FieldIr,
     pub(super) subject: &'i Ident,
+    pub(super) access: Access<'i>,
 }
 
 impl ToTokens for Apply<'_, '_> {
@@ -635,9 +731,12 @@ impl ToTokens for Apply<'_, '_> {
             q! { #local }
         };
         let apply = match nest {
-            Some(nest) => q! {
-                <#nest as #krate::TryPatch<#ty>>::apply(#value, &mut #subject.#original);
-            },
+            Some(nest) => {
+                let nest = self.access.reference(nest);
+                q! {
+                    <#nest as #krate::TryPatch<#ty>>::apply(#value, &mut #subject.#original);
+                }
+            }
             None => q! { #subject.#original = #value; },
         };
         tokens.extend(if *wrap {
@@ -652,11 +751,14 @@ impl ToTokens for Apply<'_, '_> {
     }
 }
 
-pub(super) struct FieldDefault<'f>(pub(super) &'f FieldIr);
+pub(super) struct FieldDefault<'f> {
+    pub(super) field: &'f FieldIr,
+    pub(super) access: Access<'f>,
+}
 
 impl ToTokens for FieldDefault<'_> {
     fn to_tokens(&self, tokens: &mut TokenStream) {
-        expand! { self.0 => { ty, optionized, strategy, local, default } }
+        expand! { self.field => { ty, optionized, strategy, local, default } }
         let Some(DefaultRule::Field(default)) = default else {
             return;
         };
@@ -665,10 +767,12 @@ impl ToTokens for FieldDefault<'_> {
             Override::Inherit => q! { |_| <#ty as ::core::default::Default>::default() },
         };
         let this = format_ident!("self", span = Span::mixed_site());
+        let object = self.access.object;
+        let argument = self.access.callback(self.field.span, &this);
         let value = q! {
             {
-                let default: fn(&Self) -> #ty = #default;
-                default(&#this)
+                let default: fn(&#object) -> #ty = #default;
+                default(#argument)
             }
         };
         let value = if matches!(strategy, FieldStrategy::Skip) {
@@ -688,6 +792,7 @@ pub(super) struct StructDefault<'f> {
     pub(super) subject: &'f TokenStream,
     pub(super) constructor: &'f TokenStream,
     pub(super) fields: &'f [FieldIr],
+    pub(super) access: Access<'f>,
 }
 
 impl ToTokens for StructDefault<'_> {
@@ -698,8 +803,10 @@ impl ToTokens for StructDefault<'_> {
             subject,
             constructor,
             fields,
+            access,
         } = self;
         span!(*span);
+        let object = access.object;
         let default = match default {
             Override::Explicit(default) => q! { #default },
             Override::Inherit => q! { |_| <#subject as ::core::default::Default>::default() },
@@ -710,7 +817,7 @@ impl ToTokens for StructDefault<'_> {
             .collect::<Vec<_>>();
         if fields.is_empty() {
             // Nothing relies on the function, but it is still checked.
-            tokens.extend(q! { let _: fn(&Self) -> #subject = #default; });
+            tokens.extend(q! { let _: fn(&#object) -> #subject = #default; });
             return;
         }
 
@@ -730,10 +837,11 @@ impl ToTokens for StructDefault<'_> {
         let members = fields.iter().map(|field| &field.original);
         let locals = fields.iter().map(|field| &field.local).collect::<Vec<_>>();
         let nones = fields.iter().map(|_| q! { Option::None });
+        let argument = access.callback(*span, &this);
         tokens.extend(q! {
             let (#(#locals,)*) = if #missing {
-                let default: fn(&Self) -> #subject = #default;
-                let #constructor { #(#members: #locals,)* .. } = default(&#this);
+                let default: fn(&#object) -> #subject = #default;
+                let #constructor { #(#members: #locals,)* .. } = default(#argument);
                 (#(Option::Some(#locals),)*)
             } else {
                 (#(#nones,)*)
@@ -749,7 +857,9 @@ pub(super) struct Convert<'f> {
     pub(super) function: Option<&'f FunctionArg>,
     pub(super) from: &'f Type,
     pub(super) into: &'f Type,
+    /// The value converted: the raw value, or a reference to it when borrowed.
     pub(super) value: TokenStream,
+    pub(super) borrow: Option<&'f Lifetime>,
 }
 
 impl ToTokens for Convert<'_> {
@@ -760,13 +870,16 @@ impl ToTokens for Convert<'_> {
             from,
             into,
             value,
+            borrow,
         } = self;
         span!(*span);
         tokens.extend(match function {
             // Coercing to a function pointer gives an untyped closure parameter
-            // its type, and accepts a function path as well.
+            // its type, and accepts a function path as well. A borrowed object
+            // lends the raw value, so the result may borrow from it.
             Some(function) => {
                 let convert = format_ident!("convert", span = Span::mixed_site());
+                let from = reference(from, *borrow);
                 q! {
                     {
                         let #convert: fn(#from) -> #into = #function;
@@ -774,7 +887,11 @@ impl ToTokens for Convert<'_> {
                     }
                 }
             }
-            None => q! { ::core::convert::Into::into(#value) },
+            // `From` takes the raw value by value, so it is cloned out of a borrow.
+            None => {
+                let value = clone_borrowed(*span, value, *borrow);
+                q! { ::core::convert::Into::into(#value) }
+            }
         });
     }
 }
@@ -788,6 +905,7 @@ pub(super) struct TryConvert<'f> {
     pub(super) value: TokenStream,
     pub(super) info: &'f TokenStream,
     pub(super) errors: &'f Ident,
+    pub(super) borrow: Option<&'f Lifetime>,
 }
 
 impl ToTokens for TryConvert<'_> {
@@ -799,14 +917,17 @@ impl ToTokens for TryConvert<'_> {
             value,
             info,
             errors,
+            borrow,
         } = self;
         expand! { field => { krate, ty } }
+        let span = field.span;
         let field = field_info(field);
         let convert = match function {
             // The error type is inferred from the function; boxing below checks
             // its bounds.
             Override::Explicit(function) => {
                 let convert = format_ident!("convert", span = Span::mixed_site());
+                let from = reference(from, *borrow);
                 q! {
                     {
                         let #convert: fn(#from) -> ::core::result::Result<#ty, _> = #function;
@@ -814,7 +935,10 @@ impl ToTokens for TryConvert<'_> {
                     }
                 }
             }
-            Override::Inherit => q! { <#ty as ::core::convert::TryFrom<#from>>::try_from(#value) },
+            Override::Inherit => {
+                let value = clone_borrowed(span, value, *borrow);
+                q! { <#ty as ::core::convert::TryFrom<#from>>::try_from(#value) }
+            }
         };
         tokens.extend(q! {
             match #convert {

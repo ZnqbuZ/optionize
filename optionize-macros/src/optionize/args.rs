@@ -7,8 +7,8 @@ use quote::{ToTokens, format_ident};
 use syn::parse::{Parse, ParseStream};
 use syn::spanned::Spanned;
 use syn::{
-    Expr, ExprClosure, ExprPath, Lit, LitStr, Meta, Path, Token, Type, TypePath, parse_quote,
-    parse2,
+    Expr, ExprClosure, ExprPath, Lifetime, Lit, LitStr, Meta, Path, Token, Type, TypePath,
+    parse_quote, parse2,
 };
 
 use super::attrs::Attributes;
@@ -155,6 +155,45 @@ impl<Parsed: Parse> TypeArg<Parsed> {
     }
 }
 
+/// A `T` that may be borrowed: `T`, `&T`, or `&'lifetime T`. A borrowed object
+/// implements the conversion traits on `&Object` instead of `Object`.
+#[derive(Debug)]
+pub(super) struct Borrowed<T> {
+    /// The `&` and the lifetime written after it, if any.
+    pub(super) borrow: Option<(syn::token::And, Option<Lifetime>)>,
+    pub(super) inner: T,
+}
+
+impl<T: Parse> Parse for Borrowed<T> {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let borrow = if let Some(and) = input.parse::<Option<Token![&]>>()? {
+            if let Some(mutable) = input.parse::<Option<Token![mut]>>()? {
+                return Err(syn::Error::new(
+                    mutable.span,
+                    "a borrowed object cannot be mutable",
+                ));
+            }
+            Some((and, input.parse()?))
+        } else {
+            None
+        };
+        Ok(Self {
+            borrow,
+            inner: input.parse()?,
+        })
+    }
+}
+
+impl<T: ToTokens> ToTokens for Borrowed<T> {
+    fn to_tokens(&self, tokens: &mut TokenStream) {
+        if let Some((and, lifetime)) = &self.borrow {
+            and.to_tokens(tokens);
+            lifetime.to_tokens(tokens);
+        }
+        self.inner.to_tokens(tokens);
+    }
+}
+
 /// A function written after `from`, `into`, `try_from`, `try_into`, or `default`.
 ///
 /// Only two shapes are accepted, and the leading token decides which one: a
@@ -223,7 +262,7 @@ pub(super) struct StructArgs {
     #[darling(flatten)]
     pub(super) general: GeneralArgs,
     pub(super) partial: Option<Keyed<Override<PartialArgs>>>,
-    pub(super) object: Option<TypeArg>,
+    pub(super) object: Option<TypeArg<Borrowed<TypePath>>>,
     pub(super) subject: Option<TypeArg>,
     pub(super) default: Option<Keyed<Override<FunctionArg>>>,
 }

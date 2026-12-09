@@ -18,10 +18,10 @@ use syn::{
     parse_quote, parse2,
 };
 
-use args::{Crate, FieldArgs, OptionizedArgs, StructArgs};
+use args::{Borrowed, Crate, FieldArgs, OptionizedArgs, StructArgs};
 use codegen::{
-    Apply, FieldDefault, Finish, Merge, Optionize, Patch, Retain, Stage, StagedTy, StructDefault,
-    Upgrade, Validate, View,
+    Access, Apply, FieldDefault, Finish, Merge, Optionize, Patch, Retain, Stage, StagedTy,
+    StructDefault, Upgrade, Validate, View,
 };
 use field::{DefaultRule, FieldIr, FieldStrategy, UpgradeConversion};
 use utils::{
@@ -113,19 +113,27 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
         (q! { #ident #type_generics }, q! { #ident })
     };
 
+    // The `&` and lifetime of a borrowed object, whose conversions take `&Object`.
+    let mut borrow = None;
     #[allow(non_snake_case)]
     let Object = if reverse {
         let (_, type_generics, _) = object.generics.split_for_impl();
         q! { #ident #type_generics }
     } else if let Some(object) = args.object {
-        let path = object.format(&ident)?;
-        q! { #path }
+        let Borrowed {
+            borrow: written,
+            inner,
+        } = object.format(&ident)?;
+        borrow = written;
+        q! { #inner }
     } else {
         args.general.attrs.patch(&mut object.attrs);
-        object.ident = match &args.general.name {
-            Some(name) => format(name, &ident)?,
+        let name = match &args.general.name {
+            Some(name) => format::<Borrowed<Ident>>(name, &ident)?,
             None => format(&pqs! { ident.span() => "{}Optional"}, &ident)?,
         };
+        borrow = name.borrow;
+        object.ident = name.inner;
         let name = &object.ident;
         let (_, type_generics, _) = object.generics.split_for_impl();
         q! { #name #type_generics }
@@ -300,6 +308,15 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
         })
         .flatten()
         .collect::<Vec<_>>();
+    // Borrowed objects clone what their conversions cannot take from a borrow.
+    let clones = originals
+        .iter()
+        .filter_map(|field| {
+            let ty = field.cloned()?;
+            Some(pqs! { field.span => #ty: ::core::clone::Clone })
+        })
+        .filter(|_| borrow.is_some())
+        .collect::<Vec<_>>();
     // Conversion failures and patch failures name the mapping like the
     // validation failures do.
     let info = {
@@ -313,7 +330,7 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
 
     // Names for the hidden helper types and lifetimes, avoiding every identifier
     // the user wrote.
-    let (view, staged, view_lifetime, self_lifetime) = {
+    let (view, staged, view_lifetime, self_lifetime, borrow) = {
         let mut idents = HashSet::new();
         let fields = originals.iter().map(|field| {
             let ty = &field.ty;
@@ -335,12 +352,43 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
         };
         let view = format::<Ident>(&pq! { "__{}OptionizeView" }, &ident)?;
         let staged = format::<Ident>(&pq! { "__{}OptionizeStaged" }, &ident)?;
+        // A lifetime that is a parameter of the struct is already in scope, which
+        // lets the subject borrow from the object. Any other one is a parameter
+        // of the borrowed implementations; so is the fresh one for a bare `&`.
+        let borrow = borrow.map(|(_, written)| match written {
+            Some(lifetime) => {
+                let declared = generics.lifetimes().any(|param| param.lifetime == lifetime);
+                (lifetime, !declared)
+            }
+            None => (new_lifetime("o"), true),
+        });
         (
             new_ident(&view.to_string(), &idents),
             new_ident(&staged.to_string(), &idents),
             new_lifetime("v"),
             new_lifetime("s"),
+            borrow,
         )
+    };
+    // `TryPatch`, `Patch`, and `Optionized` are implemented for the target: the
+    // object, or a reference to it when borrowed.
+    let borrow_lifetime = borrow.as_ref().map(|(lifetime, _)| lifetime);
+    #[allow(non_snake_case)]
+    let Target = match borrow_lifetime {
+        Some(lifetime) => q! { &#lifetime #Object },
+        None => q! { #Object },
+    };
+    let target_generics = {
+        let mut generics = generics.clone();
+        if let Some((lifetime, true)) = &borrow {
+            generics.params.insert(0, parse_quote! { #lifetime });
+        }
+        generics
+    };
+    let (target_impl_generics, target_type_generics, _) = target_generics.split_for_impl();
+    let access = Access {
+        object: &Object,
+        borrow: borrow_lifetime,
     };
 
     {
@@ -516,6 +564,12 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
         #[automatically_derived]
         impl #impl_generics #krate::Optionizable<#Object> for #Subject #where_clause {}
     });
+    if borrow.is_some() {
+        output.extend(q! {
+            #[automatically_derived]
+            impl #target_impl_generics #krate::Optionizable<#Target> for #Subject #where_clause {}
+        });
+    }
 
     {
         let subject = format_ident!("subject", span = Span::mixed_site());
@@ -571,6 +625,7 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
                         else {
                             return None;
                         };
+                        let nest = access.reference(nest);
                         Some([
                             pqs! { *span => #nest: #krate::TryPatch<#ty> },
                             // Only the yielded errors are boxed; their collection may borrow.
@@ -580,6 +635,7 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
                     .flatten(),
             );
             extend_where_clause(&mut where_clause, try_from.iter().cloned());
+            extend_where_clause(&mut where_clause, clones.iter().cloned());
             where_clause
         };
         if !originals.iter().any(FieldIr::can_fail) {
@@ -587,7 +643,7 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
             let where_clause = &where_clause_try_patch;
             output.extend(q! {
                 #[automatically_derived]
-                impl #impl_generics #krate::TryPatch<#Subject> for #Object #where_clause {
+                impl #target_impl_generics #krate::TryPatch<#Subject> for #Target #where_clause {
                     type Staged = Self;
                     type PatchErrors = #krate::ErrorCollection;
                     #[inline]
@@ -605,11 +661,12 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
             // `apply` only writes them, so a failure anywhere in the tree leaves the
             // subject untouched.
             let where_clause = &where_clause_try_patch;
-            let fields = originals.iter().map(StagedTy);
+            let fields = originals.iter().map(|field| StagedTy { field, access });
             let stages = originals.iter().map(|field| Stage {
                 field,
                 info: &info,
                 errors: &errors,
+                access,
             });
             let finish = originals.iter().map(Finish);
             let locals = originals
@@ -620,20 +677,20 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
             let applies = originals.iter().map(|field| Apply {
                 field,
                 subject: &subject,
+                access,
             });
-            let (_, type_generics, _) = generics.split_for_impl();
             output.extend(q! {
                 // A nominal type keeps private field types out of the public `Staged`.
                 #[doc(hidden)]
                 #[allow(private_bounds)]
-                pub struct #staged #impl_generics #where_clause {
+                pub struct #staged #target_impl_generics #where_clause {
                     #(#fields)*
                     #[allow(clippy::type_complexity)]
-                    __marker: ::core::marker::PhantomData<fn() -> (#Subject, #Object)>,
+                    __marker: ::core::marker::PhantomData<fn() -> (#Subject, #Target)>,
                 }
                 #[automatically_derived]
-                impl #impl_generics #krate::TryPatch<#Subject> for #Object #where_clause {
-                    type Staged = #staged #type_generics;
+                impl #target_impl_generics #krate::TryPatch<#Subject> for #Target #where_clause {
+                    type Staged = #staged #target_type_generics;
                     type PatchErrors = #krate::ErrorCollection;
                     #[inline]
                     fn stage(#this) -> ::core::result::Result<Self::Staged, Self::PatchErrors> {
@@ -676,18 +733,21 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
                         else {
                             return None;
                         };
+                        let nest = access.reference(nest);
                         Some(pqs! { *span => for<#view_lifetime> #nest: #krate::Patch<#ty> })
                     }),
                 );
+                extend_where_clause(&mut where_clause, clones.iter().cloned());
                 where_clause
             };
             let fields = originals.iter().map(|field| Patch {
                 field,
                 subject: &subject,
+                access,
             });
             output.extend(q! {
                 #[automatically_derived]
-                impl #impl_generics #krate::Patch<#Subject> for #Object #where_clause {
+                impl #target_impl_generics #krate::Patch<#Subject> for #Target #where_clause {
                     #[inline]
                     fn patch(#this, #subject: &mut #Subject) { #(#fields)* }
                 }
@@ -712,6 +772,7 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
                         else {
                             return None;
                         };
+                        let nest = access.reference(nest);
                         Some([
                             pqs! { *span => #nest: #krate::Optionized<#ty> },
                             // Only the yielded errors are boxed; their collection may borrow.
@@ -721,6 +782,7 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
                     .flatten(),
             );
             extend_where_clause(&mut where_clause, try_from.iter().cloned());
+            extend_where_clause(&mut where_clause, clones.iter().cloned());
             extend_where_clause(
                 &mut where_clause,
                 originals.iter().filter_map(|field| {
@@ -748,6 +810,7 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
                 info: &info,
                 failed: &failed,
                 errors: &errors,
+                access,
             });
             qs! { span =>
                 #[inline]
@@ -770,12 +833,14 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
                 subject: &Subject,
                 constructor: &subject_constructor,
                 fields: &originals,
+                access,
             });
-            let defaults = originals.iter().map(FieldDefault);
+            let defaults = originals.iter().map(|field| FieldDefault { field, access });
             let upgrades = originals.iter().map(|field| Upgrade {
                 field,
                 info: &info,
                 errors: &errors,
+                access,
             });
             let finish = originals.iter().map(Finish);
             let fields = originals.iter().map(|field| {
@@ -809,7 +874,7 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
 
         output.extend(qs! { span =>
             #[automatically_derived]
-            impl #impl_generics #krate::Optionized<#Subject> for #Object #where_clause {
+            impl #target_impl_generics #krate::Optionized<#Subject> for #Target #where_clause {
                 type UpgradeErrors = #krate::ErrorCollection;
                 #validate
                 #upgrade

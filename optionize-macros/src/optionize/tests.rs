@@ -406,13 +406,47 @@ fn optionized_rejects_enums_and_unions() {
 }
 
 #[test]
+fn only_objects_may_be_borrowed() {
+    // A reference selects a borrowed object, but not a subject or a nested type.
+    for (borrowed, accepted) in [
+        (quote!(object = &Config), true),
+        (quote!(object = "&'o Config"), true),
+        (quote!(object = &mut Config), false),
+        (quote!(object = "&mut Config"), false),
+        (quote!(name = "&mut {}Raw"), false),
+        (quote!(subject = &Config), false),
+    ] {
+        let input = quote!(
+            #[optionize(#borrowed)]
+            struct Config {
+                value: u32,
+            }
+        );
+        assert_eq!(
+            parse(Crate::default(), input.clone()).is_ok(),
+            accepted,
+            "{input}"
+        );
+    }
+    let input = quote!(
+        #[optionize(object = &mut Config)]
+        struct Config {
+            value: u32,
+        }
+    );
+    assert_eq!(
+        errors(input),
+        ["a borrowed object cannot be mutable at object"]
+    );
+}
+
+#[test]
 fn type_arguments_reject_non_paths_and_malformed_strings() {
     for value in [
         quote!(123),
         quote!(false),
         quote!((first, second)),
         quote!(factory()),
-        quote!(&Config),
         quote!("model::"),
         quote!("model::Config<"),
     ] {

@@ -79,6 +79,28 @@ impl FieldIr {
         }
     }
 
+    /// The type a borrowed object clones for this field, since it cannot move
+    /// it out: a plain value, or the raw value of a conversion that has no
+    /// function to take the borrow. Nested objects and skipped fields clone nothing.
+    pub(super) fn cloned(&self) -> Option<&Type> {
+        let FieldStrategy::Optionize {
+            nest: None,
+            convert,
+            ..
+        } = &self.strategy
+        else {
+            return None;
+        };
+        let Some(convert) = convert else {
+            return Some(&self.ty);
+        };
+        match &convert.upgrade {
+            UpgradeConversion::Infallible(Some(_))
+            | UpgradeConversion::Fallible(Override::Explicit(_)) => None,
+            _ => Some(&convert.ty),
+        }
+    }
+
     /// Whether upgrading or staging the field can fail, which makes its local an
     /// `Option`: a fallible conversion, or a nested object, which may fail as far
     /// as this macro can tell.

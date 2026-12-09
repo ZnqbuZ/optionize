@@ -232,6 +232,9 @@ retain its changes against the current one.
 - **Fallible conversions:** parse raw object fields into subject types with
   `with(try_from = ...)`; upgrading reports every failure, and `try_load` applies
   nothing unless all of them succeed.
+- **Borrowed objects:** `name = "&{}Raw"` or `object = &wire::Config` implement
+  `upgrade()` and `try_patch()` on `&Object`, so a failed conversion keeps the raw
+  data available for a retry, and the subject may borrow from it.
 - **Struct shapes:** named, tuple, and unit structs, including generics and lifetimes.
 
 See the [detailed guide](https://github.com/ZnqbuZ/optionize/blob/HEAD/docs/guide.md)
