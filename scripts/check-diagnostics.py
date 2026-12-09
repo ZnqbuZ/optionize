@@ -35,6 +35,9 @@ CASES = {
     "default_partial": ("`default` requires `upgradable` when `partial` is specified", "default"),
     "struct_default_trait": ("the trait bound `Config: Default` is not satisfied", "default"),
     "struct_default_partial": ("`default` requires `upgradable` when `partial` is specified", "default"),
+    "try_from_from": ("`try_from` cannot be combined with `from`", "try_from"),
+    "try_into_forward": ("`try_into` would make downgrading fallible", "try_into"),
+    "try_from_reverse": ("`try_from` would make downgrading fallible", "try_from"),
 }
 
 

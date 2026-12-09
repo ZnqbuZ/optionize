@@ -51,31 +51,39 @@ pub enum Error {
         field: FieldInfo,
         source: Box<dyn core::error::Error + Send + Sync + 'static>,
     },
+    Convert {
+        ty: TypeInfo,
+        field: FieldInfo,
+        source: Box<dyn core::error::Error + Send + Sync + 'static>,
+    },
 }
 
 impl Error {
     pub const fn ty(&self) -> &TypeInfo {
         match self {
-            Self::Missing { ty, .. } | Self::Nested { ty, .. } => ty,
+            Self::Missing { ty, .. } | Self::Nested { ty, .. } | Self::Convert { ty, .. } => ty,
         }
     }
 
     pub const fn field(&self) -> &FieldInfo {
         match self {
-            Self::Missing { field, .. } | Self::Nested { field, .. } => field,
+            Self::Missing { field, .. }
+            | Self::Nested { field, .. }
+            | Self::Convert { field, .. } => field,
         }
     }
 
     pub const fn description(&self) -> &'static str {
         match self {
             Self::Missing { .. } => "Missing required field",
-            Self::Nested { .. } => "Failed to upgrade nested field",
+            Self::Nested { .. } => "Nested field failed",
+            Self::Convert { .. } => "Failed to convert field",
         }
     }
 
     pub(crate) fn format(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "\n    - {}: {}", self.description(), self.field())?;
-        if let Self::Nested { source, .. } = self {
+        if let Self::Nested { source, .. } | Self::Convert { source, .. } = self {
             write!(f, "\n      - {}", source)?;
         }
         Ok(())
@@ -86,7 +94,7 @@ impl Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "{} when upgrading {}: {}",
+            "{} in {}: {}",
             self.description(),
             self.ty(),
             self.field()
@@ -97,8 +105,8 @@ impl Display for Error {
 impl core::error::Error for Error {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
-            Self::Nested { source, .. } => Some(&**source),
-            _ => None,
+            Self::Nested { source, .. } | Self::Convert { source, .. } => Some(&**source),
+            Self::Missing { .. } => None,
         }
     }
 }
@@ -114,10 +122,10 @@ pub struct ErrorCollection {
 impl Display for ErrorCollection {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.errors.is_empty() {
-            return write!(f, "No upgrade errors");
+            return write!(f, "No errors");
         }
 
-        write!(f, "Upgrade failed with {} error(s):", self.errors.len())?;
+        write!(f, "Failed with {} error(s):", self.errors.len())?;
 
         for ty in self.errors.iter().map(Error::ty).collect::<BTreeSet<_>>() {
             write!(f, "\n  {}", ty)?;
@@ -177,7 +185,7 @@ mod tests {
         );
         assert_eq!(
             missing("enabled").to_string(),
-            "Missing required field when upgrading `ConfigOptional` -> `Config`: `enabled`"
+            "Missing required field in `ConfigOptional` -> `Config`: `enabled`"
         );
         assert_eq!(
             Error::Nested {
@@ -186,7 +194,34 @@ mod tests {
                 source: Box::new(missing("child")),
             }
             .to_string(),
-            "Failed to upgrade nested field when upgrading `ConfigOptional` -> `Config`: optionized `active` -> original `enabled`"
+            "Nested field failed in `ConfigOptional` -> `Config`: optionized `active` -> original `enabled`"
+        );
+    }
+
+    #[test]
+    fn convert_error_display_names_the_field_and_prints_its_source() {
+        let error = Error::Convert {
+            ty: TypeInfo {
+                subject: "Config",
+                object: "ConfigOptional",
+            },
+            field: FieldInfo::Identical("addr"),
+            source: Box::new(missing("inner")),
+        };
+        assert_eq!(
+            error.to_string(),
+            "Failed to convert field in `ConfigOptional` -> `Config`: `addr`"
+        );
+        assert!(core::error::Error::source(&error).is_some());
+        let errors: ErrorCollection = vec![error].into();
+        assert_eq!(
+            errors.to_string(),
+            concat!(
+                "Failed with 1 error(s):\n",
+                "  `ConfigOptional` -> `Config`\n",
+                "    - Failed to convert field: `addr`\n",
+                "      - Missing required field in `ConfigOptional` -> `Config`: `inner`",
+            )
         );
     }
 
@@ -215,10 +250,10 @@ mod tests {
         assert_eq!(
             errors.to_string(),
             concat!(
-                "Upgrade failed with 3 error(s):\n",
+                "Failed with 3 error(s):\n",
                 "  `AlphaOptional` -> `Alpha`\n",
-                "    - Failed to upgrade nested field: optionized `child` -> original `nested`\n",
-                "      - Missing required field when upgrading `ConfigOptional` -> `Config`: `value`\n",
+                "    - Nested field failed: optionized `child` -> original `nested`\n",
+                "      - Missing required field in `ConfigOptional` -> `Config`: `value`\n",
                 "    - Missing required field: `name`\n",
                 "  `ConfigOptional` -> `Config`\n",
                 "    - Missing required field: `last`",
@@ -242,7 +277,7 @@ mod tests {
             .into_iter()
             .map(|error| match error {
                 Error::Missing { field, .. } => field.to_string(),
-                Error::Nested { .. } => unreachable!(),
+                Error::Nested { .. } | Error::Convert { .. } => unreachable!(),
             })
             .collect::<Vec<_>>();
         assert_eq!(fields, ["`first`", "`second`", "`third`"]);
@@ -250,7 +285,7 @@ mod tests {
         for error in &mut errors {
             match error {
                 Error::Missing { ty, .. } => ty.object = "RenamedOptional",
-                Error::Nested { .. } => unreachable!(),
+                Error::Nested { .. } | Error::Convert { .. } => unreachable!(),
             }
         }
         let mut errors = errors.into_iter();
@@ -267,6 +302,6 @@ mod tests {
     fn error_collection_display_describes_an_empty_collection() {
         let errors = ErrorCollection::default();
         assert!(errors.is_empty());
-        assert_eq!(errors.to_string(), "No upgrade errors");
+        assert_eq!(errors.to_string(), "No errors");
     }
 }

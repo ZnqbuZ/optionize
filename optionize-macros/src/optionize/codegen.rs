@@ -4,7 +4,7 @@ use quote::{ToTokens, format_ident};
 use syn::Type;
 
 use super::args::FunctionArg;
-use super::field::{DefaultRule, FieldIr, FieldStrategy};
+use super::field::{DefaultRule, FieldIr, FieldStrategy, UpgradeConversion};
 use super::utils::{member_to_string, span};
 
 macro_rules! expand {
@@ -81,6 +81,7 @@ impl ToTokens for Retain<'_, '_> {
             wrap,
             nest,
             convert,
+            ..
         } = strategy
         else {
             return;
@@ -153,6 +154,7 @@ impl ToTokens for Optionize<'_, '_> {
             wrap,
             nest,
             convert,
+            ..
         } = strategy
         else {
             return;
@@ -203,6 +205,7 @@ impl ToTokens for Patch<'_, '_> {
             wrap,
             nest,
             convert,
+            ..
         } = strategy
         else {
             return;
@@ -216,9 +219,13 @@ impl ToTokens for Patch<'_, '_> {
             q! { #this.#optionized }
         };
         let patch = if let Some(convert) = convert {
+            // Only objects that cannot fail to patch use this generator.
+            let UpgradeConversion::Infallible(function) = &convert.upgrade else {
+                unreachable!("a fallible conversion makes the object fallible to patch");
+            };
             Convert {
                 span: self.field.span,
-                function: convert.upgrade.as_ref(),
+                function: function.as_ref(),
                 from: &convert.ty,
                 into: ty,
                 value: patch,
@@ -228,7 +235,7 @@ impl ToTokens for Patch<'_, '_> {
             patch
         };
         let patch = if let Some(nest) = nest {
-            q! { <#nest as #krate::PartialOptionized<#ty>>::patch(#patch, &mut #subject.#original); }
+            q! { <#nest as #krate::Patch<#ty>>::patch(#patch, &mut #subject.#original); }
         } else {
             q! { #subject.#original = #patch; }
         };
@@ -292,6 +299,37 @@ impl ToTokens for Merge<'_, '_> {
     }
 }
 
+/// The `FieldInfo` naming a field in the errors it causes.
+fn field_info(field: &FieldIr) -> TokenStream {
+    expand! { field => { krate, original, optionized } }
+    let original = member_to_string(original);
+    let optionized = member_to_string(optionized);
+
+    if original == optionized {
+        q! { #krate::FieldInfo::Identical(#original) }
+    } else {
+        q! { #krate::FieldInfo::Renamed { original: #original, optionized: #optionized } }
+    }
+}
+
+/// Records the failures of a nested object as errors of its field.
+fn extend_nested(
+    field: &FieldIr,
+    info: &TokenStream,
+    errors: &Ident,
+    source: &Ident,
+) -> TokenStream {
+    expand! { field => { krate } }
+    let field = field_info(field);
+    q! {
+        #errors.extend(::core::iter::IntoIterator::into_iter(#source).map(|e| #krate::Error::Nested {
+            ty: #info,
+            field: #field,
+            source: #krate::__private::alloc::boxed::Box::new(e) as _,
+        }));
+    }
+}
+
 pub(super) struct Validate<'f, 't, 'i> {
     pub(super) field: &'f FieldIr,
     pub(super) info: &'t TokenStream,
@@ -305,7 +343,6 @@ impl ToTokens for Validate<'_, '_, '_> {
             self.field => {
                 krate,
                 ty,
-                original,
                 optionized,
                 strategy,
                 local,
@@ -319,16 +356,7 @@ impl ToTokens for Validate<'_, '_, '_> {
             return;
         }
 
-        let field = {
-            let original = member_to_string(original);
-            let optionized = member_to_string(optionized);
-
-            if original == optionized {
-                q! { #krate::FieldInfo::Identical(#original) }
-            } else {
-                q! { #krate::FieldInfo::Renamed { original: #original, optionized: #optionized } }
-            }
-        };
+        let field = field_info(self.field);
 
         let this = format_ident!("self", span = Span::mixed_site());
         let info = self.info;
@@ -340,14 +368,12 @@ impl ToTokens for Validate<'_, '_, '_> {
             } else {
                 q! { &#this.#optionized }
             };
+            let error = format_ident!("error", span = Span::mixed_site());
+            let extend = extend_nested(self.field, info, errors, &error);
             q! {
-                if let ::core::result::Result::Err(e) = <#nest as #krate::Optionized<#ty>>::validate(#value) {
+                if let ::core::result::Result::Err(#error) = <#nest as #krate::Optionized<#ty>>::validate(#value) {
                     #failed = true;
-                    #errors.extend(::core::iter::IntoIterator::into_iter(e).map(|e| #krate::Error::Nested {
-                        ty: #info,
-                        field: #field,
-                        source: #krate::__private::alloc::boxed::Box::new(e) as _,
-                    }));
+                    #extend
                 }
             }
         });
@@ -378,11 +404,108 @@ impl ToTokens for Validate<'_, '_, '_> {
     }
 }
 
-pub(super) struct Upgrade<'f>(pub(super) &'f FieldIr);
+pub(super) struct Upgrade<'f, 't, 'i> {
+    pub(super) field: &'f FieldIr,
+    pub(super) info: &'t TokenStream,
+    pub(super) errors: &'i Ident,
+}
 
-impl ToTokens for Upgrade<'_> {
+impl ToTokens for Upgrade<'_, '_, '_> {
     fn to_tokens(&self, tokens: &mut TokenStream) {
-        expand! { self.0 => { krate, ty, optionized, strategy, local, default } }
+        expand! { self.field => { krate, ty, optionized, strategy, local, default } }
+        let FieldStrategy::Optionize {
+            wrap,
+            nest,
+            convert,
+            ..
+        } = strategy
+        else {
+            return;
+        };
+        let this = format_ident!("self", span = Span::mixed_site());
+        let value = if *wrap {
+            q! { value }
+        } else {
+            q! { #this.#optionized }
+        };
+        let value = if let Some(nest) = nest {
+            // A default callback can change a sibling's shared interior state, so
+            // a child can fail here after it validated. Collect its errors like
+            // `validate` does and let the other fields report theirs.
+            let error = format_ident!("error", span = Span::mixed_site());
+            let extend = extend_nested(self.field, self.info, self.errors, &error);
+            q! {
+                match <#nest as #krate::Optionized<#ty>>::upgrade(#value) {
+                    ::core::result::Result::Ok(value) => Option::Some(value),
+                    ::core::result::Result::Err(#error) => {
+                        #extend
+                        Option::None
+                    }
+                }
+            }
+        } else {
+            value
+        };
+        let value = if let Some(convert) = convert {
+            match &convert.upgrade {
+                UpgradeConversion::Infallible(function) => Convert {
+                    span: self.field.span,
+                    function: function.as_ref(),
+                    from: &convert.ty,
+                    into: ty,
+                    value,
+                }
+                .into_token_stream(),
+                UpgradeConversion::Fallible(function) => TryConvert {
+                    field: self.field,
+                    function,
+                    from: &convert.ty,
+                    value,
+                    info: self.info,
+                    errors: self.errors,
+                }
+                .into_token_stream(),
+            }
+        } else {
+            value
+        };
+        let value = if *wrap {
+            let missing = if default.is_some() {
+                // Defaults were prepared before moving any field from self.
+                let default = q! { #local.expect("missing field default was prepared") };
+                // A failable field is an `Option` here, so its default is wrapped to match.
+                if self.field.can_fail() {
+                    q! { Option::Some(#default) }
+                } else {
+                    default
+                }
+            } else {
+                q! { unreachable!("validated field is missing") }
+            };
+            q! {
+                match #this.#optionized {
+                    Option::Some(value) => #value,
+                    Option::None => #missing,
+                }
+            }
+        } else {
+            value
+        };
+        tokens.extend(q! { let #local = #value; });
+    }
+}
+
+/// The nested object's and converted value's failures while staging a patch,
+/// collected like `Upgrade` does, with every field still staged.
+pub(super) struct Stage<'f, 't, 'i> {
+    pub(super) field: &'f FieldIr,
+    pub(super) info: &'t TokenStream,
+    pub(super) errors: &'i Ident,
+}
+
+impl ToTokens for Stage<'_, '_, '_> {
+    fn to_tokens(&self, tokens: &mut TokenStream) {
+        expand! { self.field => { krate, ty, optionized, strategy, local } }
         let FieldStrategy::Optionize {
             wrap,
             nest,
@@ -397,45 +520,135 @@ impl ToTokens for Upgrade<'_> {
         } else {
             q! { #this.#optionized }
         };
-        let value = if let Some(nest) = nest {
-            // A default callback can change a sibling's shared interior state.
-            // Check each child when consuming it, after all parent defaults ran.
-            q! {
-                <#nest as #krate::Optionized<#ty>>::upgrade(#value)
-                    .unwrap_or_else(|_| panic!("nested object became invalid during upgrading"))
+        let staged = match (nest, convert) {
+            (Some(nest), _) => {
+                let error = format_ident!("error", span = Span::mixed_site());
+                let extend = extend_nested(self.field, self.info, self.errors, &error);
+                q! {
+                    match <#nest as #krate::TryPatch<#ty>>::stage(#value) {
+                        ::core::result::Result::Ok(value) => Option::Some(value),
+                        ::core::result::Result::Err(#error) => {
+                            #extend
+                            Option::None
+                        }
+                    }
+                }
             }
-        } else {
-            value
+            (None, None) => value,
+            (None, Some(convert)) => match &convert.upgrade {
+                UpgradeConversion::Infallible(function) => Convert {
+                    span: self.field.span,
+                    function: function.as_ref(),
+                    from: &convert.ty,
+                    into: ty,
+                    value,
+                }
+                .into_token_stream(),
+                UpgradeConversion::Fallible(function) => TryConvert {
+                    field: self.field,
+                    function,
+                    from: &convert.ty,
+                    value,
+                    info: self.info,
+                    errors: self.errors,
+                }
+                .into_token_stream(),
+            },
         };
-        let value = if let Some(convert) = convert {
-            Convert {
-                span: self.0.span,
-                function: convert.upgrade.as_ref(),
-                from: &convert.ty,
-                into: ty,
-                value,
-            }
-            .into_token_stream()
-        } else {
-            value
-        };
-        let value = if *wrap {
-            let missing = if default.is_some() {
-                // Defaults were prepared before moving any field from self.
-                q! { #local.expect("missing field default was prepared") }
-            } else {
-                q! { unreachable!("validated field is missing") }
-            };
-            q! {
+        // A failed field is `None`, and so is an absent one when it is wrapped,
+        // hence the extra layer for it; `Finish` removes it.
+        let staged = match (*wrap, self.field.can_fail()) {
+            (true, true) => q! {
                 match #this.#optionized {
-                    Option::Some(value) => #value,
-                    Option::None => #missing,
+                    Option::Some(value) => Option::map(#staged, Option::Some),
+                    Option::None => Option::Some(Option::None),
+                }
+            },
+            (true, false) => q! {
+                match #this.#optionized {
+                    Option::Some(value) => Option::Some(#staged),
+                    Option::None => Option::None,
+                }
+            },
+            (false, _) => staged,
+        };
+        tokens.extend(q! { let #local = #staged; });
+    }
+}
+
+/// Unwraps the fields that can fail, once the errors are known empty.
+pub(super) struct Finish<'f>(pub(super) &'f FieldIr);
+
+impl ToTokens for Finish<'_> {
+    fn to_tokens(&self, tokens: &mut TokenStream) {
+        expand! { self.0 => { local } }
+        if !self.0.can_fail() {
+            return;
+        }
+        tokens.extend(q! {
+            let #local = match #local {
+                Option::Some(value) => value,
+                Option::None => unreachable!("a failed field was reported"),
+            };
+        });
+    }
+}
+
+/// A staged field of the struct behind `TryPatch::Staged`.
+pub(super) struct StagedTy<'f>(pub(super) &'f FieldIr);
+
+impl ToTokens for StagedTy<'_> {
+    fn to_tokens(&self, tokens: &mut TokenStream) {
+        expand! { self.0 => { krate, ty, strategy, local } }
+        let FieldStrategy::Optionize { wrap, nest, .. } = strategy else {
+            return;
+        };
+        let staged = match nest {
+            Some(nest) => q! { <#nest as #krate::TryPatch<#ty>>::Staged },
+            // A conversion happens while staging.
+            None => q! { #ty },
+        };
+        tokens.extend(if *wrap {
+            q! { #local: Option<#staged>, }
+        } else {
+            q! { #local: #staged, }
+        });
+    }
+}
+
+/// Writes a staged field into the subject; nothing here can fail.
+pub(super) struct Apply<'f, 'i> {
+    pub(super) field: &'f FieldIr,
+    pub(super) subject: &'i Ident,
+}
+
+impl ToTokens for Apply<'_, '_> {
+    fn to_tokens(&self, tokens: &mut TokenStream) {
+        expand! { self.field => { krate, ty, original, strategy, local } }
+        let FieldStrategy::Optionize { wrap, nest, .. } = strategy else {
+            return;
+        };
+        let subject = self.subject;
+        let value = if *wrap {
+            q! { value }
+        } else {
+            q! { #local }
+        };
+        let apply = match nest {
+            Some(nest) => q! {
+                <#nest as #krate::TryPatch<#ty>>::apply(#value, &mut #subject.#original);
+            },
+            None => q! { #subject.#original = #value; },
+        };
+        tokens.extend(if *wrap {
+            q! {
+                if let Option::Some(value) = #local {
+                    #apply
                 }
             }
         } else {
-            value
-        };
-        tokens.extend(q! { let #local = #value; });
+            apply
+        });
     }
 }
 
@@ -562,6 +775,59 @@ impl ToTokens for Convert<'_> {
                 }
             }
             None => q! { ::core::convert::Into::into(#value) },
+        });
+    }
+}
+
+/// A fallible conversion: the `try_from` / `try_into` function, or `TryFrom`
+/// without one. It yields an `Option`, recording an error for `None`.
+pub(super) struct TryConvert<'f> {
+    pub(super) field: &'f FieldIr,
+    pub(super) function: &'f Override<FunctionArg>,
+    pub(super) from: &'f Type,
+    pub(super) value: TokenStream,
+    pub(super) info: &'f TokenStream,
+    pub(super) errors: &'f Ident,
+}
+
+impl ToTokens for TryConvert<'_> {
+    fn to_tokens(&self, tokens: &mut TokenStream) {
+        let Self {
+            field,
+            function,
+            from,
+            value,
+            info,
+            errors,
+        } = self;
+        expand! { field => { krate, ty } }
+        let field = field_info(field);
+        let convert = match function {
+            // The error type is inferred from the function; boxing below checks
+            // its bounds.
+            Override::Explicit(function) => {
+                let convert = format_ident!("convert", span = Span::mixed_site());
+                q! {
+                    {
+                        let #convert: fn(#from) -> ::core::result::Result<#ty, _> = #function;
+                        #convert(#value)
+                    }
+                }
+            }
+            Override::Inherit => q! { <#ty as ::core::convert::TryFrom<#from>>::try_from(#value) },
+        };
+        tokens.extend(q! {
+            match #convert {
+                ::core::result::Result::Ok(value) => Option::Some(value),
+                ::core::result::Result::Err(e) => {
+                    #errors.push(#krate::Error::Convert {
+                        ty: #info,
+                        field: #field,
+                        source: #krate::__private::alloc::boxed::Box::new(e) as _,
+                    });
+                    Option::None
+                }
+            }
         });
     }
 }

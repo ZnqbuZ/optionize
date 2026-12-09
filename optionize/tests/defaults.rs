@@ -1,7 +1,9 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use optionize::{Optionizable, Optionized, PartialOptionized, Retain, optionized};
+use optionize::{
+    Error, Optionizable, Optionized, PartialOptionized, Patch, Retain, TryPatch, optionized,
+};
 use optionize_test_models as models;
 
 struct Payload(String);
@@ -269,7 +271,7 @@ struct Counted {
 }
 
 #[test]
-fn unchecked_upgrade_evaluates_only_missing_defaults_once() {
+fn upgrade_evaluates_only_missing_defaults_once() {
     let calls = Rc::new(Cell::new(0));
     for (value, expected) in [(Some(0), 0), (None, 7)] {
         let patch = CountedOptional {
@@ -277,8 +279,7 @@ fn unchecked_upgrade_evaluates_only_missing_defaults_once() {
             value,
         };
         patch.validate().unwrap();
-        // SAFETY: the patch has been validated and its default returns a full u32.
-        let full = unsafe { patch.upgrade_unchecked() };
+        let full = patch.upgrade().unwrap();
         assert_eq!(full.value, expected);
     }
     assert_eq!(calls.get(), 1);
@@ -290,7 +291,7 @@ mod shared_state {
 
     struct Object {
         value: Rc<Cell<Option<u32>>>,
-        unchecked_calls: Rc<Cell<u32>>,
+        upgrade_calls: Rc<Cell<u32>>,
     }
 
     impl Schema<u32> for Object {
@@ -307,12 +308,7 @@ mod shared_state {
         fn optionize(value: u32) -> Self {
             Self {
                 value: Rc::new(Cell::new(Some(value))),
-                unchecked_calls: Rc::new(Cell::new(0)),
-            }
-        }
-        fn patch(self, subject: &mut u32) {
-            if let Some(value) = self.value.get() {
-                *subject = value;
+                upgrade_calls: Rc::new(Cell::new(0)),
             }
         }
         fn merge(&mut self, other: Self) {
@@ -322,19 +318,41 @@ mod shared_state {
         }
     }
 
+    impl TryPatch<u32> for Object {
+        type Staged = Self;
+        type PatchErrors = optionize::ErrorCollection;
+        fn stage(self) -> Result<Self, optionize::ErrorCollection> {
+            Ok(self)
+        }
+        fn apply(staged: Self, subject: &mut u32) {
+            staged.patch(subject);
+        }
+    }
+
+    impl Patch<u32> for Object {
+        fn patch(self, subject: &mut u32) {
+            if let Some(value) = self.value.get() {
+                *subject = value;
+            }
+        }
+    }
+
     impl Optionized<u32> for Object {
-        type Errors = Vec<std::io::Error>;
-        fn validate(&self) -> Result<(), Self::Errors> {
+        type UpgradeErrors = Vec<std::io::Error>;
+        fn validate(&self) -> Result<(), Self::UpgradeErrors> {
             self.value
                 .get()
                 .map(|_| ())
                 .ok_or_else(|| vec![std::io::Error::other("missing value")])
         }
-        unsafe fn upgrade_unchecked(self) -> u32 {
-            self.unchecked_calls.set(self.unchecked_calls.get() + 1);
-            self.value
+        fn upgrade(self) -> Result<u32, Self::UpgradeErrors> {
+            // Unlike `validate`, this sees the value a sibling's default changed.
+            let value = self
+                .value
                 .get()
-                .expect("unchecked conversion must not receive an invalid object")
+                .ok_or_else(|| vec![std::io::Error::other("value vanished")])?;
+            self.upgrade_calls.set(self.upgrade_calls.get() + 1);
+            Ok(value)
         }
     }
 
@@ -350,22 +368,22 @@ mod shared_state {
     }
 
     #[test]
-    fn defaults_cannot_bypass_nested_validation_through_interior_mutability() {
+    fn defaults_cannot_bypass_nested_upgrade_through_interior_mutability() {
         let child = Object::optionize(7);
-        let calls = child.unchecked_calls.clone();
+        let calls = child.upgrade_calls.clone();
         let patch = ParentOptional {
             child: Some(child),
             enabled: None,
         };
         patch.validate().unwrap();
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| patch.upgrade()));
-        let panic = result
-            .err()
-            .expect("the callback invalidates the nested object");
-        assert_eq!(
-            panic.downcast_ref::<&str>(),
-            Some(&"nested object became invalid during upgrading")
-        );
+        // The callback invalidates the nested object after validation passed.
+        let errors = patch.upgrade().err().unwrap();
+        assert_eq!(errors.len(), 1);
+        let Error::Nested { field, source, .. } = &errors[0] else {
+            panic!("expected a nested error");
+        };
+        assert_eq!(field.to_string(), "`child`");
+        assert_eq!(source.to_string(), "value vanished");
         assert_eq!(calls.get(), 0);
     }
 }

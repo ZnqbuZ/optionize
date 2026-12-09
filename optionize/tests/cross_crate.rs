@@ -66,7 +66,7 @@ struct SubjectOnlyGeneric<Value> {
     marker: PhantomData<Value>,
 }
 
-fn convert<Patch, Subject>(patch: Patch) -> Result<Subject, Patch::Errors>
+fn convert<Patch, Subject>(patch: Patch) -> Result<Subject, Patch::UpgradeErrors>
 where
     Patch: Optionized<Subject>,
 {

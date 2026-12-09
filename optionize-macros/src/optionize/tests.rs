@@ -123,7 +123,10 @@ fn attributes_report_all_independent_field_conflicts() {
     });
     assert_eq!(
         messages,
-        ["`with` requires `as`", "`with` requires `from` or `into`"]
+        [
+            "`with` requires `as`",
+            "`with` requires `from`, `into`, `try_from`, or `try_into`"
+        ]
     );
 }
 
@@ -233,7 +236,10 @@ fn conversion_functions_require_as_and_a_direction() {
             value: u32,
         }
     });
-    assert_eq!(messages, ["`with` requires `from` or `into`"]);
+    assert_eq!(
+        messages,
+        ["`with` requires `from`, `into`, `try_from`, or `try_into`"]
+    );
 }
 
 #[test]

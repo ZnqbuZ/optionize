@@ -2,7 +2,9 @@
 
 use core::marker::PhantomData;
 
-use optionize::{Optionizable, Optionized, PartialOptionized, Retain, Schema, optionized};
+use optionize::{
+    Optionizable, Optionized, PartialOptionized, Patch, Retain, Schema, TryPatch, optionized,
+};
 use optionize_test_models as models;
 
 #[optionized]
@@ -651,15 +653,30 @@ fn partial_operations_accept_nested_objects_without_subject_schemas() {
             }
         }
 
-        fn patch(self, subject: &mut Child) {
-            if let Some(value) = self.value {
-                subject.value = value;
-            }
-        }
-
         fn merge(&mut self, other: Self) {
             if other.value.is_some() {
                 self.value = other.value;
+            }
+        }
+    }
+
+    impl TryPatch<Child> for ChildPatch {
+        type Staged = Self;
+        type PatchErrors = optionize::ErrorCollection;
+
+        fn stage(self) -> Result<Self, optionize::ErrorCollection> {
+            Ok(self)
+        }
+
+        fn apply(staged: Self, subject: &mut Child) {
+            staged.patch(subject);
+        }
+    }
+
+    impl Patch<Child> for ChildPatch {
+        fn patch(self, subject: &mut Child) {
+            if let Some(value) = self.value {
+                subject.value = value;
             }
         }
     }

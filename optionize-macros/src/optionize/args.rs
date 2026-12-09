@@ -155,7 +155,7 @@ impl<Parsed: Parse> TypeArg<Parsed> {
     }
 }
 
-/// A function written after `from`, `into`, or `default`.
+/// A function written after `from`, `into`, `try_from`, `try_into`, or `default`.
 ///
 /// Only two shapes are accepted, and the leading token decides which one: a
 /// closure with exactly one parameter or a function path. Any other expression
@@ -282,12 +282,15 @@ impl StructArgs {
 
 /// The functions that convert a field with `as`, relative to the annotated
 /// field: `from` converts the `as` type into the field's type, and `into`
-/// converts the field's type into the `as` type.
+/// converts the field's type into the `as` type. The `try_` variants may fail;
+/// without a function, they use `TryFrom` on the field's type.
 #[derive(Debug, Default, FromMeta)]
 #[darling(default)]
 pub(super) struct WithArgs {
     pub(super) from: Option<FunctionArg>,
     pub(super) into: Option<FunctionArg>,
+    pub(super) try_from: Option<Keyed<Override<FunctionArg>>>,
+    pub(super) try_into: Option<Keyed<Override<FunctionArg>>>,
 }
 
 #[derive(Debug, Default, Deref, FromAttributes)]
@@ -341,10 +344,26 @@ impl FieldArgs {
             if self.r#as.is_none() {
                 errors.push(Error::custom("`with` requires `as`").with_span(&with.span()));
             }
-            if with.from.is_none() && with.into.is_none() {
+            if with.from.is_none()
+                && with.into.is_none()
+                && with.try_from.is_none()
+                && with.try_into.is_none()
+            {
                 errors.push(
-                    Error::custom("`with` requires `from` or `into`").with_span(&with.span()),
+                    Error::custom("`with` requires `from`, `into`, `try_from`, or `try_into`")
+                        .with_span(&with.span()),
                 );
+            }
+            for (fallible, plain, keyed, conflicts) in [
+                ("try_from", "from", &with.try_from, with.from.is_some()),
+                ("try_into", "into", &with.try_into, with.into.is_some()),
+            ] {
+                if let (Some(keyed), true) = (keyed, conflicts) {
+                    errors.push(
+                        Error::custom(format!("`{fallible}` cannot be combined with `{plain}`"))
+                            .with_span(&keyed.span()),
+                    );
+                }
             }
         }
 

@@ -95,9 +95,10 @@ rename it to `ConfigPatch` with `#[optionize(name = "{}Patch")]`.
 | Check completeness | `patch.validate()` | Borrow the patch and collect missing fields and nested failures. |
 | Build a complete value | `patch.upgrade()` | Consume the patch and return a value or structured errors. |
 
-Import `Optionizable` for `load` and `downgrade`, `PartialOptionized` for `merge`
-and the patch-side `patch(&mut config)` method, `Optionized` for `validate` and
-`upgrade`, and `Retain` for `retain`.
+Import `Optionizable` for `load`, `try_load`, and `downgrade`; `PartialOptionized`
+for `merge` and `optionize`; `Patch` for the patch-side `patch(&mut config)` method
+and `TryPatch` for `try_patch(&mut config)`; `Optionized` for `validate` and
+`upgrade`; and `Retain` for `retain`.
 
 `retain` requires comparison support for the fields it compares; these bounds
 do not restrict patching, merging, or upgrading.
@@ -228,6 +229,9 @@ retain its changes against the current one.
 - **Field behavior:** skip unmanaged fields, use upgrade defaults, map values to
   other types through `From` or your own functions, or use `flatten` for fields
   that are always supplied.
+- **Fallible conversions:** parse raw object fields into subject types with
+  `with(try_from = ...)`; upgrading reports every failure, and `try_load` applies
+  nothing unless all of them succeed.
 - **Struct shapes:** named, tuple, and unit structs, including generics and lifetimes.
 
 See the [detailed guide](https://github.com/ZnqbuZ/optionize/blob/HEAD/docs/guide.md)

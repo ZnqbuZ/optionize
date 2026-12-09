@@ -39,7 +39,7 @@ fn generated_lifetimes_avoid_type_parameter_names() {
 
 #[test]
 fn generated_lifetimes_avoid_field_and_where_clause_binders() {
-    use optionize::{PartialOptionized, Schema, optionized};
+    use optionize::{Patch, Schema, optionized};
 
     #[optionized]
     #[optionize(partial(marked))]
@@ -185,7 +185,7 @@ fn generated_view_names_avoid_paths_in_attribute_strings() {
 
 #[test]
 fn raw_field_names_preserve_views_and_renamed_mappings() {
-    use optionize::{PartialOptionized, Schema, optionized};
+    use optionize::{Patch, Schema, optionized};
     use optionize_test_models as models;
 
     #[optionized]

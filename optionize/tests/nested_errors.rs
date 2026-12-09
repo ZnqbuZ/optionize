@@ -1,4 +1,4 @@
-use optionize::{Error, Optionized, PartialOptionized, Schema, optionized};
+use optionize::{Error, Optionized, PartialOptionized, Patch, Schema, TryPatch, optionized};
 
 struct Object<'o>(&'o str);
 
@@ -19,12 +19,27 @@ impl<'s> PartialOptionized<&'s str> for Object<'s> {
         Self(subject)
     }
 
-    fn patch(self, subject: &mut &'s str) {
-        *subject = self.0;
-    }
-
     fn merge(&mut self, other: Self) {
         *self = other;
+    }
+}
+
+impl<'s> TryPatch<&'s str> for Object<'s> {
+    type Staged = Self;
+    type PatchErrors = optionize::ErrorCollection;
+
+    fn stage(self) -> Result<Self, optionize::ErrorCollection> {
+        Ok(self)
+    }
+
+    fn apply(staged: Self, subject: &mut &'s str) {
+        staged.patch(subject);
+    }
+}
+
+impl<'s> Patch<&'s str> for Object<'s> {
+    fn patch(self, subject: &mut &'s str) {
+        *subject = self.0;
     }
 }
 
@@ -43,9 +58,9 @@ impl<'s> Schema<&'s str> for Object<'s> {
 }
 
 impl<'s> Optionized<&'s str> for Object<'s> {
-    type Errors = Errors<'s>;
+    type UpgradeErrors = Errors<'s>;
 
-    fn validate(&self) -> Result<(), Self::Errors> {
+    fn validate(&self) -> Result<(), Self::UpgradeErrors> {
         if self.0.starts_with('!') {
             Err(Errors(self.0))
         } else {
@@ -53,8 +68,13 @@ impl<'s> Optionized<&'s str> for Object<'s> {
         }
     }
 
-    unsafe fn upgrade_unchecked(self) -> &'s str {
-        self.0
+    fn upgrade(self) -> Result<&'s str, Self::UpgradeErrors> {
+        self.validate()?;
+        // Passes validation but cannot be built, like a value a default changed.
+        if self.0.starts_with('?') {
+            return Err(Errors(self.0));
+        }
+        Ok(self.0)
     }
 }
 
@@ -95,4 +115,53 @@ fn nested_upgrade_accepts_objects_with_borrowed_error_collections() {
     let subject = object.upgrade().unwrap();
     assert_eq!(subject.wrapped, input);
     assert_eq!(subject.flattened, input);
+}
+
+#[test]
+fn nested_upgrade_failures_are_errors_not_panics() {
+    let input = String::from("?unbuildable");
+    let object = ParentOptional {
+        wrapped: Some(Object(&input)),
+        flattened: Object(&input),
+    };
+    // Validation only checks completeness, so it passes.
+    object.validate().unwrap();
+
+    let errors = object.upgrade().err().unwrap();
+    // Every failing field is reported, not only the first.
+    assert_eq!(errors.len(), 2);
+    let fields = errors
+        .iter()
+        .map(|error| {
+            let Error::Nested { field, source, .. } = error else {
+                panic!("expected a nested error");
+            };
+            assert_eq!(source.to_string(), "?unbuildable");
+            field.to_string()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(fields, ["`wrapped`", "`flattened`"]);
+    assert!(errors.to_string().starts_with("Failed with 2 error(s):"));
+}
+
+#[test]
+fn nested_upgrade_failures_are_reported_with_missing_siblings() {
+    #[optionized]
+    struct Mixed<'p> {
+        #[optionize(nest = "Object<'p>")]
+        wrapped: &'p str,
+        count: u32,
+    }
+
+    let input = String::from("?unbuildable");
+    let errors = MixedOptional {
+        wrapped: Some(Object(&input)),
+        count: None,
+    }
+    .upgrade()
+    .err()
+    .unwrap();
+    // The missing field fails validation before any child is upgraded.
+    assert_eq!(errors.len(), 1);
+    assert!(matches!(errors[0], Error::Missing { .. }));
 }

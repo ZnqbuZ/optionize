@@ -26,7 +26,7 @@ optionize = "0.5"
 ```rust
 use optionize::{optionized, Optionizable};
 
-// This generates `ConfigOptional` which implements `PartialOptionized` and `Optionized`.
+// This generates `ConfigOptional` which implements `PartialOptionized`, `Patch`, `TryPatch`, and `Optionized`.
 #[optionized]
 #[derive(Debug, Clone)]
 struct Config {
@@ -71,7 +71,7 @@ You can customize the generated struct and its fields using the `#[optionize(...
 - `#[optionize(object = pb::Config::<Value>)]` or `#[optionize(object = "pb::{}Optional<Value>")]`: Use an existing struct through an unquoted type path or a string template. In strings, `{}` is replaced with the subject's name. Write generic arguments explicitly; unquoted generic paths use `::<Value>`. The subject must be local when the object is from another crate.
 - `#[optionize(subject = model::Config)]` or `#[optionize(subject = "model::Config")]`: Treat the annotated struct as the optionized object of an existing subject. Write its fields as `Option<Value>` yourself; aliases for `Option<Value>` also work. The subject may come from another crate; see the example below. A qualified path such as `<T as Trait>::Assoc` is rejected; name the struct or a type alias for it.
 - `#[optionize(attrs(derive(Debug, Default)))]`: Replace the attributes inherited by the generated struct. Select original attributes with `+path` or `..`, and exclude them with `-path`.
-- `#[optionize(partial(upgradable))]`: By default, the generated struct implements both `PartialOptionized` and `Optionized`. If you only want partial updates and don't need upgrading, use `#[optionize(partial)]`. If you want both while using `partial` specific features (like `skip`), use `#[optionize(partial(upgradable))]`.
+- `#[optionize(partial(upgradable))]`: By default, the generated struct implements `PartialOptionized`, `Patch`, `TryPatch`, and `Optionized`. If you only want partial updates and don't need upgrading, use `#[optionize(partial)]`. If you want both while using `partial` specific features (like `skip`), use `#[optionize(partial(upgradable))]`.
 - `#[optionize(partial(marked))]`: Adds a `PhantomData` marker to the generated struct, typing it strictly to the original struct.
 - `#[optionize(default)]` / `#[optionize(default = callback)]`: During upgrading, fill every omitted field without a `default` of its own, including skipped fields, from the subject's `Default::default()`, like Serde's container `default`. The callback is a function path or a non-capturing closure with one parameter, of type `fn(&Object) -> Subject`, which also suits an external subject without `Default`. The subject is built at most once, only when such a field is omitted. With `partial`, requires `partial(upgradable)`.
 
@@ -134,8 +134,10 @@ attribute.
 - `#[optionize(name = "prefix_{}_suffix")]`: Rename a field in the optionized struct. `{}` will be replaced with the original field name. With `subject = ...`, this instead names the corresponding subject field.
 - `#[optionize(flatten)]`: Do not wrap the field in `Option<Value>`. Patching always assigns the field, including `None`; nested fields delegate to their patch implementation.
 - `#[optionize(nest = NestedTypeOptional)]` or `#[optionize(nest = "NestedTypeOptional")]`: Recursively apply optionize logic to a nested optionized struct. With `subject = ...`, name the nested subject type instead. Allows deep patching, retaining changes, and upgrading.
+  Nested objects stage through `TryPatch`, so a child whose patching can fail needs no annotation: the parent then lacks `Patch`, and its `try_patch` stages the whole tree before writing anything.
 - `#[optionize(as = OtherType)]` or `#[optionize(as = "OtherType")]`: Map the field to a different type in the optionized struct, such as a tuple or an array; quote types that are not expressions, such as `"&'static str"`. The two types must convert into each other with `From`, unless `with` supplies functions: downgrading converts the subject's value into the optionized type, while patching and upgrading convert it back. Cannot be combined with `nest`. With `subject = ...`, name the subject's field type instead. Converted fields are not compared, so `retain` keeps their updates and the subject type needs no `PartialEq`.
 - `#[optionize(as = OtherType, with(from = function, into = function))]`: Convert with functions instead of `From`, for example between two foreign types. Relative to the annotated field, `from` converts `OtherType` into the field's type and `into` converts the field's type into `OtherType`; with `subject = ...`, the annotated field belongs to the object, so `from` serves downgrading and `into` serves patching and upgrading. Each is a function path or a non-capturing closure with one parameter, and an omitted direction still uses `From`.
+- `#[optionize(as = OtherType, with(try_from = function))]` or `with(try_from)`: Convert into the field's type with a function returning `Result<FieldType, E>` (`E: Error + Send + Sync + 'static`), or with `TryFrom` when no function is given. `validate()` never converts; `upgrade()` runs every conversion and reports each failure as `Error::Convert`. The object then lacks `Patch`, and so does every parent nesting it; their `try_patch`/`try_load` leave the subject unchanged on failure. With `subject = ...`, spell it `try_into`. Downgrading cannot be fallible, so `try_into` (or `try_from` with `subject = ...`) is rejected, and each `try_` option excludes its plain counterpart.
 - `#[optionize(skip)]`: Omit the field from the object. Requires `partial` or `partial(upgradable)`. When upgrading, it uses the same `default` initializer as ordinary fields, falling back to the struct's `default`, then `Default::default()`. With `subject = ...`, declare the unmanaged subject field with its subject type; the macro removes it from the local object.
 - `#[optionize(default)]` / `#[optionize(default = callback)]`: Initialize an omitted field during upgrading. The callback is a function path or a non-capturing closure with one parameter, of type `fn(&Object) -> FieldType`; otherwise the field type's `Default` is used. Takes precedence over the struct's `default`. Combine with `skip` to supply its initializer. Cannot be combined with `flatten`. With `partial`, requires `partial(upgradable)`, because only upgrading fills omitted fields.
 
@@ -145,8 +147,8 @@ including omitted fields; earlier computed defaults are not written back. They d
 not change patch/load, merge, retain, or Serde behavior. Explicit false, zero,
 empty strings, and clears are supplied values. Nested defaults return complete child subjects, while
 supplied nested patches still undergo validation. Callbacks should not invalidate
-nested objects through interior mutability; such invalidation during construction
-causes a panic.
+nested objects through interior mutability; a child that fails during construction
+is reported as an `Error::Nested` of its field, not a panic.
 
 ```rust
 use optionize::{optionized, Optionized};
@@ -332,11 +334,26 @@ the annotated field already supplies its nested object type.
 
 ## Traits Overview
 
-- **`PartialOptionized<Subject>`**: Implemented for objects; provides `optionize()`, `patch()`, and `merge()`.
+- **`PartialOptionized<Subject>`**: Implemented for objects; provides `optionize()` and `merge()`.
+- **`TryPatch<Subject>`**: Patches in two phases: `stage()` does everything that can fail and `apply()` cannot, so a failed `try_patch()` leaves the subject untouched, nested children included. Has `Staged` and `PatchErrors` associated types; `PatchErrors` yields `Error + Send + Sync + 'static` items like `UpgradeErrors`. Generated objects use `ErrorCollection`, and stage to themselves when nothing can fail.
+- **`Patch<Subject>`**: Infallible `patch()`. Whether an object can fail is expressed by this trait alone: generated objects implement it unless one of their own conversions can fail or a nested object lacks `Patch`, so it is inferred through the tree without annotations.
 - **`Schema<Subject, Descriptor = Self>`**: Defines `View<'v>` and provides `view()`, which returns the descriptor's shared borrowed view. Generated objects own the view through `Schema<Subject>`; subjects expose complete baselines through `Schema<Subject, Object>`.
 - **`Retain<Subject, Descriptor = Self>`**: Provides `retain(&mut self, &baseline) -> bool` when the mapped fields support comparison. The baseline implements `Schema<Subject, Descriptor>`.
-- **`Optionizable<Object>`**: Automatically implemented for the subject. Provides `load()` and `downgrade()`.
-- **`Optionized<Subject>`**: Provides `validate()`, `upgrade()`, and `unsafe upgrade_unchecked()`. `upgrade()` returns `Result<Subject, Self::Errors>` and consumes the partial on both success and failure.
+- **`Optionizable<Object>`**: Automatically implemented for the subject. Provides `load()` (needs `Patch`), `try_load()` (needs `TryPatch`), and `downgrade()` (needs `PartialOptionized`); each bound sits on its method.
+- **`Optionized<Subject>`**: Provides `validate()` and `upgrade()`; it no longer requires `PartialOptionized`. `validate()` only checks completeness, recursively. `upgrade()` returns `Result<Subject, Self::UpgradeErrors>` and consumes the partial on both success and failure. `upgrade_unchecked()` is removed.
+
+### Migrating to 0.7
+
+- `patch` moved out of `PartialOptionized` into `Patch` (infallible) and `TryPatch` (`stage` + `apply`). Import `Patch` to call `.patch(..)`; manual implementations provide `TryPatch` and, when they cannot fail, `Patch`. Nested objects need `TryPatch`.
+- `Optionized::Errors` is now `UpgradeErrors`.
+- `upgrade_unchecked` is removed; implement `upgrade` directly. Generated code validates first.
+- `Optionized` no longer requires `PartialOptionized`.
+- The `Optionizable` trait bound is gone; the bounds moved to its methods. `try_load` is new.
+- Error messages are operation-neutral: `{description} in {ty}: {field}`, `Nested field failed`, and `Failed with {n} error(s):`.
+- A nested field that fails during `upgrade` is returned as `Error::Nested` instead of panicking.
+- `Error` has a new `Convert` variant; exhaustive matches need an arm for it.
+- `TryPatch::PatchErrors` must yield `Error + Send + Sync + 'static` items, like `UpgradeErrors`; generated objects use `ErrorCollection`.
+- New: fallible conversions with `with(try_from = ...)` (`try_into` under `subject = ...`). Objects using them, and parents nesting such objects, implement `TryPatch` but not `Patch`.
 
 ### Migrating to 0.5
 
@@ -377,7 +394,7 @@ These rules apply to both local and external subjects.
 
 ## Crates in this workspace
 
-- [`optionize`](../optionize): Core traits (`PartialOptionized`, `Optionizable`, `Optionized`, `Retain`), error types, and re-exports.
+- [`optionize`](../optionize): Core traits (`PartialOptionized`, `Patch`, `TryPatch`, `Optionizable`, `Optionized`, `Retain`), error types, and re-exports.
 - [`optionize-macros`](../optionize-macros): The `#[optionized]` procedural macro and its internal derive helper.
 
 ## License

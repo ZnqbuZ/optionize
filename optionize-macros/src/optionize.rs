@@ -20,9 +20,10 @@ use syn::{
 
 use args::{Crate, FieldArgs, OptionizedArgs, StructArgs};
 use codegen::{
-    FieldDefault, Merge, Optionize, Patch, Retain, StructDefault, Upgrade, Validate, View,
+    Apply, FieldDefault, Finish, Merge, Optionize, Patch, Retain, Stage, StagedTy, StructDefault,
+    Upgrade, Validate, View,
 };
-use field::{DefaultRule, FieldIr, FieldStrategy};
+use field::{DefaultRule, FieldIr, FieldStrategy, UpgradeConversion};
 use utils::{
     collect_idents, extend_where_clause, format, is_deprecated, is_optionize, new_ident, pqs, qs,
     span,
@@ -260,15 +261,15 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
                         let object = &convert.ty;
                         // `optionize` converts the field into its object type, while
                         // `patch` and `upgrade` convert it back. A direction without a
-                        // `with` function converts with `From`.
+                        // `with` function converts with `From`; a fallible one uses
+                        // `TryFrom`, whose bounds only the operations that convert
+                        // back require.
                         return Some([
                             convert
                                 .downgrade
                                 .is_none()
                                 .then(|| pqs! { *span => #object: ::core::convert::From<#ty> }),
-                            convert
-                                .upgrade
-                                .is_none()
+                            matches!(convert.upgrade, UpgradeConversion::Infallible(None))
                                 .then(|| pqs! { *span => #ty: ::core::convert::From<#object> }),
                         ]);
                     }
@@ -283,37 +284,66 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
         );
         where_clause
     };
+    // The bounds of a bare `try_from`/`try_into`, for the operations that convert
+    // into the subject.
+    let try_from = originals
+        .iter()
+        .filter_map(|field| {
+            let (convert, Override::Inherit) = field.try_convert()? else {
+                return None;
+            };
+            let (ty, object, span) = (&field.ty, &convert.ty, field.span);
+            Some([
+                pqs! { span => #ty: ::core::convert::TryFrom<#object> },
+                pqs! { span => <#ty as ::core::convert::TryFrom<#object>>::Error: ::core::error::Error + ::core::marker::Send + ::core::marker::Sync + 'static },
+            ])
+        })
+        .flatten()
+        .collect::<Vec<_>>();
+    // Conversion failures and patch failures name the mapping like the
+    // validation failures do.
+    let info = {
+        let subject = Subject.to_string();
+        let object = Object.to_string();
+        qs! { span => #krate::TypeInfo { subject: #subject, object: #object } }
+    };
+    let errors = format_ident!("errors", span = Span::mixed_site());
     let mut output = TokenStream::new();
     let this = format_ident!("self", span = Span::mixed_site());
 
-    {
-        let (view, view_lifetime, self_lifetime) = {
-            let mut idents = HashSet::new();
-            let fields = originals.iter().map(|field| {
-                let ty = &field.ty;
-                let (nest, convert) = match &field.strategy {
-                    FieldStrategy::Optionize { nest, convert, .. } => {
-                        (nest.as_ref(), convert.as_ref().map(|convert| &convert.ty))
-                    }
-                    FieldStrategy::Skip => (None, None),
-                };
-                q! { #ty #nest #convert }
-            });
-            collect_idents(
-                q! { #Subject #Object #impl_generics #where_clause #(#fields)* },
-                &mut idents,
-            );
-            let new_lifetime = |lifetime| {
-                let ident = new_ident(lifetime, &idents);
-                Lifetime::new(&format!("'{ident}"), ident.span())
+    // Names for the hidden helper types and lifetimes, avoiding every identifier
+    // the user wrote.
+    let (view, staged, view_lifetime, self_lifetime) = {
+        let mut idents = HashSet::new();
+        let fields = originals.iter().map(|field| {
+            let ty = &field.ty;
+            let (nest, convert) = match &field.strategy {
+                FieldStrategy::Optionize { nest, convert, .. } => {
+                    (nest.as_ref(), convert.as_ref().map(|convert| &convert.ty))
+                }
+                FieldStrategy::Skip => (None, None),
             };
-            let view = format::<Ident>(&pq! { "__{}OptionizeView" }, &ident)?;
-            (
-                new_ident(&view.to_string(), &idents),
-                new_lifetime("v"),
-                new_lifetime("s"),
-            )
+            q! { #ty #nest #convert }
+        });
+        collect_idents(
+            q! { #Subject #Object #impl_generics #where_clause #(#fields)* },
+            &mut idents,
+        );
+        let new_lifetime = |lifetime| {
+            let ident = new_ident(lifetime, &idents);
+            Lifetime::new(&format!("'{ident}"), ident.span())
         };
+        let view = format::<Ident>(&pq! { "__{}OptionizeView" }, &ident)?;
+        let staged = format::<Ident>(&pq! { "__{}OptionizeStaged" }, &ident)?;
+        (
+            new_ident(&view.to_string(), &idents),
+            new_ident(&staged.to_string(), &idents),
+            new_lifetime("v"),
+            new_lifetime("s"),
+        )
+    };
+
+    {
         let generics = {
             let mut generics = generics.clone();
             generics.params.insert(0, parse_quote! { #view_lifetime });
@@ -503,16 +533,6 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
                 }
             }
         };
-        let patch = {
-            let fields = originals.iter().map(|field| Patch {
-                field,
-                subject: &subject,
-            });
-            q! {
-                #[inline]
-                fn patch(#this, #subject: &mut #Subject) { #(#fields)* }
-            }
-        };
         let merge = {
             let other = format_ident!("other", span = Span::mixed_site());
             let fields = originals.iter().map(|field| Merge {
@@ -529,10 +549,150 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
             #[automatically_derived]
             impl #impl_generics #krate::PartialOptionized<#Subject> for #Object #where_clause {
                 #optionize
-                #patch
                 #merge
             }
         });
+
+        // Every nested object stages through `TryPatch`, since this macro cannot see
+        // whether a child can fail; the trait system decides that for `Patch` below.
+        let where_clause_try_patch = {
+            let mut where_clause = where_clause.clone();
+            extend_where_clause(
+                &mut where_clause,
+                originals
+                    .iter()
+                    .filter_map(|field| {
+                        let FieldIr {
+                            ty, strategy, span, ..
+                        } = field;
+                        let FieldStrategy::Optionize {
+                            nest: Some(nest), ..
+                        } = strategy
+                        else {
+                            return None;
+                        };
+                        Some([
+                            pqs! { *span => #nest: #krate::TryPatch<#ty> },
+                            // Only the yielded errors are boxed; their collection may borrow.
+                            pqs! { *span => <<#nest as #krate::TryPatch<#ty>>::PatchErrors as ::core::iter::IntoIterator>::Item: 'static },
+                        ])
+                    })
+                    .flatten(),
+            );
+            extend_where_clause(&mut where_clause, try_from.iter().cloned());
+            where_clause
+        };
+        if !originals.iter().any(FieldIr::can_fail) {
+            // Nothing can fail, so staging is the object itself.
+            let where_clause = &where_clause_try_patch;
+            output.extend(q! {
+                #[automatically_derived]
+                impl #impl_generics #krate::TryPatch<#Subject> for #Object #where_clause {
+                    type Staged = Self;
+                    type PatchErrors = #krate::ErrorCollection;
+                    #[inline]
+                    fn stage(#this) -> ::core::result::Result<Self, #krate::ErrorCollection> {
+                        ::core::result::Result::Ok(#this)
+                    }
+                    #[inline]
+                    fn apply(staged: Self, #subject: &mut #Subject) {
+                        <Self as #krate::Patch<#Subject>>::patch(staged, #subject)
+                    }
+                }
+            });
+        } else {
+            // `stage` runs everything that can fail and keeps the results, then
+            // `apply` only writes them, so a failure anywhere in the tree leaves the
+            // subject untouched.
+            let where_clause = &where_clause_try_patch;
+            let fields = originals.iter().map(StagedTy);
+            let stages = originals.iter().map(|field| Stage {
+                field,
+                info: &info,
+                errors: &errors,
+            });
+            let finish = originals.iter().map(Finish);
+            let locals = originals
+                .iter()
+                .filter(|field| matches!(field.strategy, FieldStrategy::Optionize { .. }))
+                .map(|field| &field.local)
+                .collect::<Vec<_>>();
+            let applies = originals.iter().map(|field| Apply {
+                field,
+                subject: &subject,
+            });
+            let (_, type_generics, _) = generics.split_for_impl();
+            output.extend(q! {
+                // A nominal type keeps private field types out of the public `Staged`.
+                #[doc(hidden)]
+                #[allow(private_bounds)]
+                pub struct #staged #impl_generics #where_clause {
+                    #(#fields)*
+                    #[allow(clippy::type_complexity)]
+                    __marker: ::core::marker::PhantomData<fn() -> (#Subject, #Object)>,
+                }
+                #[automatically_derived]
+                impl #impl_generics #krate::TryPatch<#Subject> for #Object #where_clause {
+                    type Staged = #staged #type_generics;
+                    type PatchErrors = #krate::ErrorCollection;
+                    #[inline]
+                    fn stage(#this) -> ::core::result::Result<Self::Staged, Self::PatchErrors> {
+                        let mut #errors = #krate::ErrorCollection::default();
+                        #(#stages)*
+                        if !#errors.is_empty() {
+                            return ::core::result::Result::Err(#errors);
+                        }
+                        #(#finish)*
+                        ::core::result::Result::Ok(#staged {
+                            #(#locals: #locals,)*
+                            __marker: ::core::marker::PhantomData,
+                        })
+                    }
+                    #[inline]
+                    fn apply(staged: Self::Staged, #subject: &mut #Subject) {
+                        let #staged { #(#locals,)* .. } = staged;
+                        #(#applies)*
+                    }
+                }
+            });
+        }
+
+        // A fallible conversion of its own rules `Patch` out. Otherwise the object
+        // patches infallibly exactly when every nested object does; the unused binder
+        // defers those bounds until `Patch` is used, so a fallible child disables this
+        // implementation instead of failing to compile.
+        if !originals.iter().any(|field| field.try_convert().is_some()) {
+            let where_clause = {
+                let mut where_clause = where_clause.clone();
+                extend_where_clause(
+                    &mut where_clause,
+                    originals.iter().filter_map(|field| {
+                        let FieldIr {
+                            ty, strategy, span, ..
+                        } = field;
+                        let FieldStrategy::Optionize {
+                            nest: Some(nest), ..
+                        } = strategy
+                        else {
+                            return None;
+                        };
+                        Some(pqs! { *span => for<#view_lifetime> #nest: #krate::Patch<#ty> })
+                    }),
+                );
+                where_clause
+            };
+            let fields = originals.iter().map(|field| Patch {
+                field,
+                subject: &subject,
+            });
+            output.extend(q! {
+                #[automatically_derived]
+                impl #impl_generics #krate::Patch<#Subject> for #Object #where_clause {
+                    #[inline]
+                    fn patch(#this, #subject: &mut #Subject) { #(#fields)* }
+                }
+            });
+        }
     }
 
     if let Some(span) = upgradable {
@@ -555,11 +715,12 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
                         Some([
                             pqs! { *span => #nest: #krate::Optionized<#ty> },
                             // Only the yielded errors are boxed; their collection may borrow.
-                            pqs! { *span => <<#nest as #krate::Optionized<#ty>>::Errors as ::core::iter::IntoIterator>::Item: 'static },
+                            pqs! { *span => <<#nest as #krate::Optionized<#ty>>::UpgradeErrors as ::core::iter::IntoIterator>::Item: 'static },
                         ])
                     })
                     .flatten(),
             );
+            extend_where_clause(&mut where_clause, try_from.iter().cloned());
             extend_where_clause(
                 &mut where_clause,
                 originals.iter().filter_map(|field| {
@@ -580,14 +741,8 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
             }
             where_clause
         };
+        let failed = format_ident!("failed", span = Span::mixed_site());
         let validate = {
-            let info = {
-                let subject = Subject.to_string();
-                let object = Object.to_string();
-                qs! { span => #krate::TypeInfo { subject: #subject, object: #object } }
-            };
-            let failed = format_ident!("failed", span = Span::mixed_site());
-            let errors = format_ident!("errors", span = Span::mixed_site());
             let fields = originals.iter().map(|field| Validate {
                 field,
                 info: &info,
@@ -596,7 +751,7 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
             });
             qs! { span =>
                 #[inline]
-                fn validate(&#this) -> ::core::result::Result<(), Self::Errors> {
+                fn validate(&#this) -> ::core::result::Result<(), Self::UpgradeErrors> {
                     let mut #failed = false;
                     let mut #errors = #krate::ErrorCollection::default();
                     #(#fields)*
@@ -617,7 +772,12 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
                 fields: &originals,
             });
             let defaults = originals.iter().map(FieldDefault);
-            let upgrades = originals.iter().map(Upgrade);
+            let upgrades = originals.iter().map(|field| Upgrade {
+                field,
+                info: &info,
+                errors: &errors,
+            });
+            let finish = originals.iter().map(Finish);
             let fields = originals.iter().map(|field| {
                 let FieldIr {
                     original,
@@ -629,12 +789,20 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
             });
             qs! { span =>
                 #[inline]
-                unsafe fn upgrade_unchecked(#this) -> #Subject {
+                fn upgrade(#this) -> ::core::result::Result<#Subject, Self::UpgradeErrors> {
+                    <Self as #krate::Optionized<#Subject>>::validate(&#this)?;
                     #default
                     #(#defaults)*
+                    // Every field is upgraded before returning, to report all failures.
+                    #[allow(unused_mut)]
+                    let mut #errors = #krate::ErrorCollection::default();
                     #(#upgrades)*
+                    if !#errors.is_empty() {
+                        return ::core::result::Result::Err(#errors);
+                    }
+                    #(#finish)*
                     #[allow(clippy::init_numbered_fields)]
-                    #subject_constructor { #(#fields)* }
+                    ::core::result::Result::Ok(#subject_constructor { #(#fields)* })
                 }
             }
         };
@@ -642,7 +810,7 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
         output.extend(qs! { span =>
             #[automatically_derived]
             impl #impl_generics #krate::Optionized<#Subject> for #Object #where_clause {
-                type Errors = #krate::ErrorCollection;
+                type UpgradeErrors = #krate::ErrorCollection;
                 #validate
                 #upgrade
             }

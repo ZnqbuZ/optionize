@@ -139,12 +139,6 @@ mod tests {
             }
         }
 
-        fn patch(self, subject: &mut Config<Value>) {
-            if let Some(value) = self.value {
-                subject.value = value;
-            }
-        }
-
         fn merge(&mut self, other: Self) {
             if other.value.is_some() {
                 self.value = other.value;

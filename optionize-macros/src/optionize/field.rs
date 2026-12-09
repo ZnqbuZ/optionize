@@ -8,7 +8,7 @@ use syn::spanned::Spanned;
 use syn::token::Comma;
 use syn::{Field, Index, Member, Type, Visibility};
 
-use super::args::{Crate, FieldArgs, FunctionArg, TypeArg};
+use super::args::{Crate, FieldArgs, FunctionArg, Keyed, TypeArg};
 use super::utils::{format, is_optionize, member_to_string, span};
 
 #[derive(Debug)]
@@ -29,7 +29,16 @@ pub(super) struct Conversion {
     /// From the subject's value to the object's.
     pub(super) downgrade: Option<FunctionArg>,
     /// From the object's value to the subject's.
-    pub(super) upgrade: Option<FunctionArg>,
+    pub(super) upgrade: UpgradeConversion,
+}
+
+/// How the object's value becomes the subject's, when patching or upgrading.
+#[derive(Debug)]
+pub(super) enum UpgradeConversion {
+    /// `From`, or the `from` / `into` function.
+    Infallible(Option<FunctionArg>),
+    /// `TryFrom`, or the `try_from` / `try_into` function; it may fail.
+    Fallible(Override<FunctionArg>),
 }
 
 /// How upgrading fills a missing field.
@@ -55,6 +64,32 @@ pub(super) struct FieldIr {
 }
 
 impl FieldIr {
+    /// The function converting the object's value into the subject's when that
+    /// conversion can fail.
+    pub(super) fn try_convert(&self) -> Option<(&Conversion, &Override<FunctionArg>)> {
+        match &self.strategy {
+            FieldStrategy::Optionize {
+                convert: Some(convert),
+                ..
+            } => match &convert.upgrade {
+                UpgradeConversion::Fallible(function) => Some((convert, function)),
+                UpgradeConversion::Infallible(_) => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Whether upgrading or staging the field can fail, which makes its local an
+    /// `Option`: a fallible conversion, or a nested object, which may fail as far
+    /// as this macro can tell.
+    pub(super) fn can_fail(&self) -> bool {
+        self.try_convert().is_some()
+            || matches!(
+                self.strategy,
+                FieldStrategy::Optionize { nest: Some(_), .. }
+            )
+    }
+
     pub(super) fn extract(
         fields: &mut Punctuated<Field, Comma>,
         krate: Crate,
@@ -162,21 +197,45 @@ impl FieldIr {
                     };
                     (ty, nest, convert)
                 };
+                let with = args.with.map(Keyed::into_inner).unwrap_or_default();
+                // Only the conversion into the subject may fail: downgrading
+                // cannot, so the other direction's `try_` function is rejected.
+                // Which one that is depends on `reverse`, known only here.
+                let rejected = if reverse {
+                    with.try_from
+                        .as_ref()
+                        .map(|keyed| ("try_from", keyed.span()))
+                } else {
+                    with.try_into
+                        .as_ref()
+                        .map(|keyed| ("try_into", keyed.span()))
+                };
+                if let Some((rejected, span)) = rejected {
+                    errors.push(
+                        Error::custom(format!(
+                            "`{rejected}` would make downgrading fallible; only the conversion into the subject can fail"
+                        ))
+                        .with_span(&span),
+                    );
+                    continue;
+                }
+                // The functions are relative to the annotated field, which
+                // belongs to the object when the subject is external.
+                let (downgrade, upgrade) = if reverse {
+                    (with.from, (with.into, with.try_into))
+                } else {
+                    (with.into, (with.from, with.try_from))
+                };
                 let convert = convert.map(|ty| {
-                    let (from, into) = args
-                        .with
-                        .map(|with| {
-                            let with = with.into_inner();
-                            (with.from, with.into)
-                        })
-                        .unwrap_or_default();
-                    // `from` and `into` are relative to the annotated field, which
-                    // belongs to the object when the subject is external.
-                    let (downgrade, upgrade) = if reverse { (from, into) } else { (into, from) };
                     Box::new(Conversion {
                         ty,
                         downgrade,
-                        upgrade,
+                        upgrade: match upgrade {
+                            (_, Some(function)) => {
+                                UpgradeConversion::Fallible(function.into_inner())
+                            }
+                            (function, None) => UpgradeConversion::Infallible(function),
+                        },
                     })
                 });
                 args.general.attrs.patch(&mut field.attrs);
