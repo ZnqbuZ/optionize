@@ -1,4 +1,4 @@
-use optionize::{Optionizable, Optionized, Retain};
+use optionize::{Downgrade, Retain, Upgrade};
 
 mod models {
     use optionize::optionized;

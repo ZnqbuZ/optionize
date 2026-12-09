@@ -1,4 +1,4 @@
-use optionize::{Optionizable, PartialOptionized, Patch, TryPatch, optionized};
+use optionize::{Downgrade, Load, Merge, Optionize, Patch, TryPatch, optionized};
 
 #[optionized]
 #[derive(Debug, PartialEq, Clone)]
@@ -23,6 +23,23 @@ fn config() -> Config {
             port: 80,
         },
     }
+}
+
+#[test]
+fn downgrade_infers_its_object_without_an_annotation() {
+    let patch = Config {
+        name: "node".into(),
+        endpoint: Endpoint {
+            host: "localhost".into(),
+            port: 80,
+        },
+    }
+    .downgrade();
+    assert_eq!(patch.name.as_deref(), Some("node"));
+    let mut subject = config();
+    subject.name = "other".into();
+    subject.load(patch);
+    assert_eq!(subject.name, "node");
 }
 
 #[test]
@@ -150,7 +167,7 @@ impl TryPatch<Plain> for Parsed {
     }
 }
 
-impl Optionizable<Parsed> for Plain {}
+impl Load<Parsed> for Plain {}
 
 #[test]
 fn a_failed_stage_leaves_the_subject_unchanged() {
@@ -195,19 +212,21 @@ fn try_load_reports_the_patch_errors_of_the_object() {
 /// An object that can only fail to patch: it has no `Patch` implementation.
 struct Never;
 
-impl PartialOptionized<Plain> for Never {
+impl Optionize<Plain> for Never {
     fn optionize(_: Plain) -> Self {
         Never
     }
+}
 
+impl Merge<Plain> for Never {
     fn merge(&mut self, _: Self) {}
 }
 
-impl Optionizable<Never> for Plain {}
+impl Downgrade<Never> for Plain {}
 
 #[test]
 fn a_fallible_object_can_still_downgrade() {
-    // `Optionizable` bounds live on its methods, so naming the pair is enough.
+    // `Downgrade` bounds live on its method, so naming the pair is enough.
     let _: Never = Plain {
         name: String::new(),
         port: 0,

@@ -1,4 +1,4 @@
-use optionize::{Optionizable, Optionized, PartialOptionized, Retain, optionized};
+use optionize::{Downgrade, Load, Merge, Retain, Upgrade, optionized};
 use optionize_test_models as models;
 
 #[optionized]

@@ -1,7 +1,7 @@
 use core::time::Duration;
 use std::path::PathBuf;
 
-use optionize::{Optionizable, Optionized, PartialOptionized, Retain, optionized};
+use optionize::{Downgrade, Load, Merge, Retain, Upgrade, optionized};
 use optionize_test_models as models;
 
 /// The object representation of a [`Duration`] owned by the mapping crate.

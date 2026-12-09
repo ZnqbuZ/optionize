@@ -1,7 +1,7 @@
 use core::net::SocketAddr;
 use core::num::ParseIntError;
 use optionize::{
-    Error, FieldInfo, Optionizable, Optionized, PartialOptionized, Patch, TryPatch, optionized,
+    Downgrade, Error, FieldInfo, Load, Merge, Optionize, Patch, TryPatch, Upgrade, optionized,
 };
 
 // The conversion receives `&String`, the type of the raw field.
@@ -54,7 +54,7 @@ fn converted(errors: &optionize::ErrorCollection) -> Vec<&'static str> {
 fn upgrade_leaves_the_raw_value_usable() {
     let raw = raw("127.0.0.1:80", "80");
     assert_eq!((&raw).upgrade().unwrap(), config());
-    assert!(Optionized::<Config>::validate(&&raw).is_ok());
+    assert!(Upgrade::<Config>::validate(&&raw).is_ok());
     // The same raw value upgrades again.
     assert_eq!((&raw).upgrade().unwrap(), config());
     assert_eq!(raw.name.as_deref(), Some("node"));
@@ -270,7 +270,7 @@ fn a_nested_conversion_failure_is_reported_as_nested() {
         fallback: endpoint("f", "two"),
     };
     // Completeness holds, so the failures surface while upgrading.
-    assert!(Optionized::<Cluster>::validate(&&raw).is_ok());
+    assert!(Upgrade::<Cluster>::validate(&&raw).is_ok());
     let errors = (&raw).upgrade().unwrap_err();
     assert_eq!(errors.len(), 2);
     assert!(errors.iter().all(|e| matches!(e, Error::Nested { .. })));
@@ -294,7 +294,7 @@ fn nested_incompleteness_is_validated() {
         },
     };
     // One nested error per incomplete child field.
-    let errors = Optionized::<Cluster>::validate(&&raw).unwrap_err();
+    let errors = Upgrade::<Cluster>::validate(&&raw).unwrap_err();
     assert_eq!(errors.len(), 3);
 }
 

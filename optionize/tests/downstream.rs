@@ -2,7 +2,7 @@
 
 use core::marker::PhantomData;
 
-use optionize::{Optionizable, Optionized, PartialOptionized, Retain};
+use optionize::{Downgrade, Load, Merge, Retain, Upgrade};
 use optionize_test_downstream::external::{Peer, WirePatch};
 use optionize_test_downstream::{
     Config, ConfigOptional, Endpoint, EndpointOptional, Interval, IntervalOptional, Limits,

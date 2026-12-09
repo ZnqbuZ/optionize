@@ -1,5 +1,3 @@
-use crate::PartialOptionized;
-
 /// Reads borrowed fields from complete subjects and partial representations.
 ///
 /// `Descriptor` selects the shared view and defaults to `Self`. The `optionized` macro
@@ -62,9 +60,7 @@ impl<Value: PartialEq + ?Sized, const INDEX: usize> Equal<INDEX> for &Value {
 /// Generated objects gain this trait automatically when their compared field
 /// types support equality. Other operations remain available without those
 /// comparison bounds.
-pub trait Retain<Subject, Descriptor: Schema<Subject> = Self>:
-    PartialOptionized<Subject> + Schema<Subject, Descriptor>
-{
+pub trait Retain<Subject, Descriptor: Schema<Subject> = Self>: Schema<Subject, Descriptor> {
     /// Retains changes relative to the shared borrowed field representation.
     #[doc(hidden)]
     fn retain_view<'v>(&mut self, baseline: Descriptor::View<'v>) -> bool
@@ -89,6 +85,7 @@ mod tests {
     use alloc::string::String;
 
     use super::*;
+    use crate::{Merge, Optionize};
 
     struct Config<Value> {
         value: Value,
@@ -132,13 +129,15 @@ mod tests {
         }
     }
 
-    impl<Value> PartialOptionized<Config<Value>> for ConfigPatch<Value> {
+    impl<Value> Optionize<Config<Value>> for ConfigPatch<Value> {
         fn optionize(subject: Config<Value>) -> Self {
             Self {
                 value: Some(subject.value),
             }
         }
+    }
 
+    impl<Value> Merge<Config<Value>> for ConfigPatch<Value> {
         fn merge(&mut self, other: Self) {
             if other.value.is_some() {
                 self.value = other.value;

@@ -24,9 +24,9 @@ optionize = "0.5"
 ## Basic Example
 
 ```rust
-use optionize::{optionized, Optionizable};
+use optionize::{optionized, Downgrade, Load};
 
-// This generates `ConfigOptional` which implements `PartialOptionized`, `Patch`, `TryPatch`, and `Optionized`.
+// This generates `ConfigOptional` which implements `Optionize`, `Merge`, `Patch`, `TryPatch`, and `Upgrade`.
 #[optionized]
 #[derive(Debug, Clone)]
 struct Config {
@@ -67,11 +67,11 @@ You can customize the generated struct and its fields using the `#[optionize(...
 
 ### Struct Attributes
 
-- `#[optionize(name = "CustomPrefix{}CustomSuffix")]`: Set the name of the generated optionized struct. `{}` will be replaced with the original struct name. A leading `&`, as in `"&{}Raw"`, makes the object *borrowed*: `TryPatch`, `Patch`, and `Optionized` are implemented for `&Object`, so `(&raw).upgrade()` and `subject.try_load(&raw)` leave the raw data with the caller after a failed conversion. `"&'a {}Raw"` names the lifetime. The owned struct keeps `PartialOptionized`, `Schema`, and `Retain`. Plain fields must be `Clone`; conversion functions receive `&'o Raw`; nested objects must be borrowed too.
+- `#[optionize(name = "CustomPrefix{}CustomSuffix")]`: Set the name of the generated optionized struct. `{}` will be replaced with the original struct name. A leading `&`, as in `"&{}Raw"`, makes the object *borrowed*: `TryPatch`, `Patch`, and `Upgrade` are implemented for `&Object`, so `(&raw).upgrade()` and `subject.try_load(&raw)` leave the raw data with the caller after a failed conversion. `"&'a {}Raw"` names the lifetime. The owned struct keeps `Optionize`, `Merge`, `Schema`, and `Retain`. Plain fields must be `Clone`; conversion functions receive `&'o Raw`; nested objects must be borrowed too.
 - `#[optionize(object = pb::Config::<Value>)]` or `#[optionize(object = "pb::{}Optional<Value>")]`: Use an existing struct through an unquoted type path or a string template. In strings, `{}` is replaced with the subject's name. Write generic arguments explicitly; unquoted generic paths use `::<Value>`. The subject must be local when the object is from another crate. `object = &wire::Config` or `object = "&'o wire::Config"` borrows the object like `name = "&{}.."` does; a lifetime requires the quoted form. A lifetime that is a parameter of the struct lets the subject borrow from the object, as in `struct Config<'o> { #[optionize(as = String, with(from = String::as_str))] name: &'o str }`.
 - `#[optionize(subject = model::Config)]` or `#[optionize(subject = "model::Config")]`: Treat the annotated struct as the optionized object of an existing subject. Write its fields as `Option<Value>` yourself; aliases for `Option<Value>` also work. The subject may come from another crate; see the example below. A qualified path such as `<T as Trait>::Assoc` is rejected; name the struct or a type alias for it.
 - `#[optionize(attrs(derive(Debug, Default)))]`: Replace the attributes inherited by the generated struct. Select original attributes with `+path` or `..`, and exclude them with `-path`.
-- `#[optionize(partial(upgradable))]`: By default, the generated struct implements `PartialOptionized`, `Patch`, `TryPatch`, and `Optionized`. If you only want partial updates and don't need upgrading, use `#[optionize(partial)]`. If you want both while using `partial` specific features (like `skip`), use `#[optionize(partial(upgradable))]`.
+- `#[optionize(partial(upgradable))]`: By default, the generated struct implements `Optionize`, `Merge`, `Patch`, `TryPatch`, and `Upgrade`. If you only want partial updates and don't need upgrading, use `#[optionize(partial)]`. If you want both while using `partial` specific features (like `skip`), use `#[optionize(partial(upgradable))]`.
 - `#[optionize(partial(marked))]`: Adds a `PhantomData` marker to the generated struct, typing it strictly to the original struct.
 - `#[optionize(default)]` / `#[optionize(default = callback)]`: During upgrading, fill every omitted field without a `default` of its own, including skipped fields, from the subject's `Default::default()`, like Serde's container `default`. The callback is a function path or a non-capturing closure with one parameter, of type `fn(&Object) -> Subject`, which also suits an external subject without `Default`. The subject is built at most once, only when such a field is omitted. With `partial`, requires `partial(upgradable)`.
 
@@ -151,7 +151,7 @@ nested objects through interior mutability; a child that fails during constructi
 is reported as an `Error::Nested` of its field, not a panic.
 
 ```rust
-use optionize::{optionized, Optionized};
+use optionize::{optionized, Upgrade};
 
 #[optionized]
 #[optionize(partial(upgradable))]
@@ -175,7 +175,7 @@ Migration: replace `skip(upgrade = expression)` with
 #### Nested Structs Example
 
 ```rust
-use optionize::{optionized, Optionized};
+use optionize::{optionized, Upgrade};
 
 #[optionized]
 #[derive(Debug)]
@@ -194,10 +194,10 @@ struct Outer {
 
 ### Upgrading and Error Handling
 
-Optionized structs implement `Optionized<Subject>`, allowing you to `upgrade()` them back into the full struct. If any required fields are missing (`None`), the generated implementation returns an `ErrorCollection`.
+Upgrade structs implement `Upgrade<Subject>`, allowing you to `upgrade()` them back into the full struct. If any required fields are missing (`None`), the generated implementation returns an `ErrorCollection`.
 
 ```rust
-use optionize::{optionized, Optionized};
+use optionize::{optionized, Upgrade};
 
 #[optionized]
 struct User {
@@ -283,7 +283,7 @@ subject and patch automatically. Existing protobuf objects selected through
 partial baselines without copying values. Views are constructed recursively,
 including flattened nested fields. Ordinary callers only need `retain()`; the
 view protocol is useful when writing a custom baseline or generic comparison
-code. The subject does not implement `PartialOptionized`.
+code. The subject does not implement `Optionize` or `Merge`.
 
 ### Using an external subject
 
@@ -323,7 +323,7 @@ fn trim<Baseline: Schema<model::Config, ConfigPatch>>(
 `Schema<model::Config>`, whose second parameter defaults to `Self`, and the
 subject implements `Schema<model::Config, ConfigPatch>`. Generic baseline bounds
 name the patch explicitly, as in `trim` above; ordinary calls infer it.
-`PartialOptionized<model::Config>` and `Optionized<model::Config>` only need the
+`Optionize<model::Config>`, `Merge<model::Config>`, and `Upgrade<model::Config>` only need the
 subject parameter, including for external subjects.
 
 Separate mappings use their respective objects as descriptors. To compare with
@@ -334,39 +334,42 @@ the annotated field already supplies its nested object type.
 
 ## Traits Overview
 
-- **`PartialOptionized<Subject>`**: Implemented for objects; provides `optionize()` and `merge()`.
+- **`Optionize<Subject>`**: Implemented for objects; provides `optionize()`.
+- **`Merge<Subject>`**: Implemented for objects; provides `merge()`.
 - **`TryPatch<Subject>`**: Patches in two phases: `stage()` does everything that can fail and `apply()` cannot, so a failed `try_patch()` leaves the subject untouched, nested children included. Has `Staged` and `PatchErrors` associated types; `PatchErrors` yields `Error + Send + Sync + 'static` items like `UpgradeErrors`. Generated objects use `ErrorCollection`, and stage to themselves when nothing can fail.
 - **`Patch<Subject>`**: Infallible `patch()`. Whether an object can fail is expressed by this trait alone: generated objects implement it unless one of their own conversions can fail or a nested object lacks `Patch`, so it is inferred through the tree without annotations.
 - **`Schema<Subject, Descriptor = Self>`**: Defines `View<'v>` and provides `view()`, which returns the descriptor's shared borrowed view. Generated objects own the view through `Schema<Subject>`; subjects expose complete baselines through `Schema<Subject, Object>`.
 - **`Retain<Subject, Descriptor = Self>`**: Provides `retain(&mut self, &baseline) -> bool` when the mapped fields support comparison. The baseline implements `Schema<Subject, Descriptor>`.
-- **`Optionizable<Object>`**: Automatically implemented for the subject. Provides `load()` (needs `Patch`), `try_load()` (needs `TryPatch`), and `downgrade()` (needs `PartialOptionized`); each bound sits on its method.
-- **`Optionized<Subject>`**: Provides `validate()` and `upgrade()`; it no longer requires `PartialOptionized`. `validate()` only checks completeness, recursively. `upgrade()` returns `Result<Subject, Self::UpgradeErrors>` and consumes the partial on both success and failure. `upgrade_unchecked()` is removed.
+- **`Load<Object>`**: Automatically implemented for the subject, per object. Provides `load()` (needs `Patch`) and `try_load()` (needs `TryPatch`); each bound sits on its method.
+- **`Downgrade<Object>`**: Automatically implemented for the subject, per object. Provides `downgrade()` (needs `Optionize`). A borrowed object only gets `Load`.
+- **`Upgrade<Subject>`**: Provides `validate()` and `upgrade()`; it does not require `Optionize` or `Merge`. `validate()` only checks completeness, recursively. `upgrade()` returns `Result<Subject, Self::UpgradeErrors>` and consumes the partial on both success and failure. `upgrade_unchecked()` is removed.
 
 ### Migrating to 0.7
 
-- `patch` moved out of `PartialOptionized` into `Patch` (infallible) and `TryPatch` (`stage` + `apply`). Import `Patch` to call `.patch(..)`; manual implementations provide `TryPatch` and, when they cannot fail, `Patch`. Nested objects need `TryPatch`.
-- `Optionized::Errors` is now `UpgradeErrors`.
+- Renamed traits: `Optionized` -> `Upgrade`; `PartialOptionized` -> `Optionize` (`optionize`) + `Merge` (`merge`); `Optionizable` -> `Load` (`load`, `try_load`) + `Downgrade` (`downgrade`).
+- `patch` moved out of `PartialOptionized` (now `Optionize` + `Merge`) into `Patch` (infallible) and `TryPatch` (`stage` + `apply`). Import `Patch` to call `.patch(..)`; manual implementations provide `TryPatch` and, when they cannot fail, `Patch`. Nested objects need `TryPatch`.
+- `Upgrade::Errors` (formerly `Optionized::Errors`) is now `UpgradeErrors`.
 - `upgrade_unchecked` is removed; implement `upgrade` directly. Generated code validates first.
-- `Optionized` no longer requires `PartialOptionized`.
-- The `Optionizable` trait bound is gone; the bounds moved to its methods. `try_load` is new.
+- `Upgrade` (formerly `Optionized`) no longer requires `PartialOptionized`.
+- The bound on `Optionizable` (now `Load` and `Downgrade`) is gone; the bounds moved to its methods. `try_load` is new.
 - Error messages are operation-neutral: `{description} in {ty}: {field}`, `Nested field failed`, and `Failed with {n} error(s):`.
 - A nested field that fails during `upgrade` is returned as `Error::Nested` instead of panicking.
 - `Error` has a new `Convert` variant; exhaustive matches need an arm for it.
 - `TryPatch::PatchErrors` must yield `Error + Send + Sync + 'static` items, like `UpgradeErrors`; generated objects use `ErrorCollection`.
 - New: fallible conversions with `with(try_from = ...)` (`try_into` under `subject = ...`). Objects using them, and parents nesting such objects, implement `TryPatch` but not `Patch`.
-- New: borrowed objects with `name = "&{}Raw"` or `object = &wire::Config`. `Optionized`, `TryPatch`, and `Patch` are implemented for `&Object`, so `upgrade()` and `try_patch()` do not consume the raw data; plain fields are cloned and conversion functions receive `&'o Raw`.
+- New: borrowed objects with `name = "&{}Raw"` or `object = &wire::Config`. `Upgrade`, `TryPatch`, and `Patch` are implemented for `&Object`, so `upgrade()` and `try_patch()` do not consume the raw data; plain fields are cloned and conversion functions receive `&'o Raw`.
 
 ### Migrating to 0.5
 
-Replace `Patch: Optionized<Subject = Subject>` with `Patch: Optionized<Subject>`, and replace
-`<Patch as Optionized>::Errors` with `<Patch as Optionized<Subject>>::Errors`. Manual implementations
+Replace `Patch: Upgrade<Subject = Subject>` with `Patch: Upgrade<Subject>`, and replace
+`<Patch as Upgrade>::Errors` with `<Patch as Upgrade<Subject>>::Errors`. Manual implementations
 remove `type Subject` and return `Subject` from `upgrade_unchecked`.
 
 The shared traits support either an external protobuf object with a local subject
 or an external subject with a local object. Uniqueness applies to
-`(object, subject)` combinations for `PartialOptionized` and `Optionized`. Calls infer the target when its
+`(object, subject)` combinations for `Optionize`, `Merge`, and `Upgrade`. Calls infer the target when its
 complete type is uniquely determined. For multiple targets, annotate the upgraded
-result or use `Optionized::<Subject>::validate(&partial)`. A generic parameter that only
+result or use `Upgrade::<Subject>::validate(&partial)`. A generic parameter that only
 appears on the subject still needs type information, even with one implementation.
 
 An existing generic `object = "Patch"` should now spell its arguments explicitly,
@@ -379,8 +382,8 @@ convert the next value into its patch with `downgrade()`, then call
 implementations expose borrowed fields through `Schema::View<'v>` and
 `Schema::view()`; the macros generate these automatically.
 
-`PartialOptionized`, `Optionized`, and `Optionizable` no longer take a descriptor
-parameter. `PartialOptionized::view()` and the subject's identity implementation
+`Optionize`, `Merge`, `Upgrade`, `Load`, and `Downgrade` no longer take a descriptor
+parameter. `PartialOptionized::view()` (the former name of `Optionize`/`Merge`) and the subject's identity implementation
 have been removed. Keep update operations on the object and move borrowed view
 construction into `Schema`.
 
@@ -395,7 +398,7 @@ These rules apply to both local and external subjects.
 
 ## Crates in this workspace
 
-- [`optionize`](../optionize): Core traits (`PartialOptionized`, `Patch`, `TryPatch`, `Optionizable`, `Optionized`, `Retain`), error types, and re-exports.
+- [`optionize`](../optionize): Core traits (`Optionize`, `Merge`, `Patch`, `TryPatch`, `Load`, `Downgrade`, `Upgrade`, `Retain`), error types, and re-exports.
 - [`optionize-macros`](../optionize-macros): The `#[optionized]` procedural macro and its internal derive helper.
 
 ## License

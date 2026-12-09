@@ -214,7 +214,7 @@ impl ToTokens for Optionize<'_, '_> {
 
         let subject = self.subject;
         let optionize = if let Some(nest) = nest {
-            q! { <#nest as #krate::PartialOptionized<#ty>>::optionize(#subject.#original) }
+            q! { <#nest as #krate::Optionize<#ty>>::optionize(#subject.#original) }
         } else if let Some(convert) = convert {
             Convert {
                 span: self.field.span,
@@ -337,7 +337,7 @@ impl ToTokens for Merge<'_, '_> {
         let merge = match (wrap, nest) {
             (true, Some(nest)) => q! {
                 match (&mut #this.#optionized, #other.#optionized) {
-                    (Option::Some(this), Option::Some(other)) => <#nest as #krate::PartialOptionized<#ty>>::merge(this, other),
+                    (Option::Some(this), Option::Some(other)) => <#nest as #krate::Merge<#ty>>::merge(this, other),
                     (Option::None, Option::Some(other)) => #this.#optionized = Option::Some(other),
                     _ => {}
                 }
@@ -348,7 +348,7 @@ impl ToTokens for Merge<'_, '_> {
                 }
             },
             (false, Some(nest)) => q! {
-                <#nest as #krate::PartialOptionized<#ty>>::merge(&mut #this.#optionized, #other.#optionized);
+                <#nest as #krate::Merge<#ty>>::merge(&mut #this.#optionized, #other.#optionized);
             },
             (false, None) => q! {
                 #this.#optionized = #other.#optionized;
@@ -446,7 +446,7 @@ impl ToTokens for Validate<'_, '_, '_> {
             let error = format_ident!("error", span = Span::mixed_site());
             let extend = extend_nested(self.field, info, errors, &error);
             q! {
-                if let ::core::result::Result::Err(#error) = <#nest as #krate::Optionized<#ty>>::validate(#value) {
+                if let ::core::result::Result::Err(#error) = <#nest as #krate::Upgrade<#ty>>::validate(#value) {
                     #failed = true;
                     #extend
                 }
@@ -514,7 +514,7 @@ impl ToTokens for Upgrade<'_, '_, '_> {
             let extend = extend_nested(self.field, self.info, self.errors, &error);
             let nest = access.reference(nest);
             q! {
-                match <#nest as #krate::Optionized<#ty>>::upgrade(#value) {
+                match <#nest as #krate::Upgrade<#ty>>::upgrade(#value) {
                     ::core::result::Result::Ok(value) => Option::Some(value),
                     ::core::result::Result::Err(#error) => {
                         #extend

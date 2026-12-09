@@ -1,6 +1,6 @@
 #![deny(deprecated)]
 
-use optionize::{Optionizable, Optionized, PartialOptionized, Retain, optionized};
+use optionize::{Downgrade, Load, Merge, Retain, Upgrade, optionized};
 
 #[optionized]
 #[derive(Debug, Default, PartialEq)]

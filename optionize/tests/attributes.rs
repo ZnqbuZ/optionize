@@ -1,6 +1,6 @@
 use core::marker::PhantomData;
 
-use optionize::{Optionizable, Optionized, PartialOptionized, Retain, optionized};
+use optionize::{Downgrade, Load, Merge, Retain, Upgrade, optionized};
 
 #[optionized]
 #[optionize(attrs(.., -derive, derive(Debug, Default, PartialEq)))]

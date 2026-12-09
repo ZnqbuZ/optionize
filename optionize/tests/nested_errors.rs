@@ -1,4 +1,4 @@
-use optionize::{Error, Optionized, PartialOptionized, Patch, Schema, TryPatch, optionized};
+use optionize::{Error, Merge, Optionize, Patch, Schema, TryPatch, Upgrade, optionized};
 
 struct Object<'o>(&'o str);
 
@@ -14,11 +14,13 @@ impl IntoIterator for Errors<'_> {
     }
 }
 
-impl<'s> PartialOptionized<&'s str> for Object<'s> {
+impl<'s> Optionize<&'s str> for Object<'s> {
     fn optionize(subject: &'s str) -> Self {
         Self(subject)
     }
+}
 
+impl<'s> Merge<&'s str> for Object<'s> {
     fn merge(&mut self, other: Self) {
         *self = other;
     }
@@ -57,7 +59,7 @@ impl<'s> Schema<&'s str> for Object<'s> {
     }
 }
 
-impl<'s> Optionized<&'s str> for Object<'s> {
+impl<'s> Upgrade<&'s str> for Object<'s> {
     type UpgradeErrors = Errors<'s>;
 
     fn validate(&self) -> Result<(), Self::UpgradeErrors> {

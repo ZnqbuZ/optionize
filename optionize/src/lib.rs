@@ -20,13 +20,13 @@
 //!
 //! ## Applying, merging, and converting patches
 //!
-//! Import the traits for the operations you use. [`PartialOptionized`] provides
-//! `optionize` and `merge` on objects, [`Patch`] provides `patch`, and [`TryPatch`]
-//! provides `try_patch`; [`Optionizable`] provides `load`, `try_load`, and
-//! `downgrade` on subjects. [`Optionized`] adds validation and upgrading.
+//! Import the traits for the operations you use. [`Optionize`] provides
+//! `optionize` and [`Merge`] provides `merge` on objects, [`Patch`] provides `patch`,
+//! and [`TryPatch`] provides `try_patch`; [`Load`] provides `load` and `try_load`,
+//! and [`Downgrade`] provides `downgrade` on subjects. [`Upgrade`] adds validation and upgrading.
 //!
 //! ```rust
-//! use optionize::{optionized, Optionizable, Optionized, PartialOptionized, Patch, TryPatch};
+//! use optionize::{optionized, Load, Downgrade, Upgrade, Optionize, Merge, Patch, TryPatch};
 //!
 //! #[optionized]
 //! #[derive(Debug, PartialEq)]
@@ -64,7 +64,7 @@
 //! ```
 //!
 //! These operations move values; neither the subject nor its fields need `Clone`.
-//! For generic helpers and objects with several subjects, see [`Optionized`].
+//! For generic helpers and objects with several subjects, see [`Upgrade`].
 //!
 //! ## Missing, clearing, and setting values
 //!
@@ -78,7 +78,7 @@
 //! | `Some(Some(value))` | Set the field | Yes |
 //!
 //! ```rust
-//! use optionize::{optionized, Optionizable, Optionized};
+//! use optionize::{optionized, Load, Downgrade, Upgrade};
 //!
 //! #[optionized]
 //! struct Config { socket_mark: Option<u32> }
@@ -112,7 +112,7 @@
 //! Callbacks receive an immutable reference and never require the object to be cloned.
 //!
 //! ```rust
-//! use optionize::{optionized, Optionized};
+//! use optionize::{optionized, Upgrade};
 //!
 //! #[optionized]
 //! struct Config {
@@ -148,7 +148,7 @@
 //! A supplied `Some(None)` is an explicit clear and does not trigger a default:
 //!
 //! ```rust
-//! use optionize::{optionized, Optionized};
+//! use optionize::{optionized, Upgrade};
 //! #[optionized]
 //! struct Config {
 //!     #[optionize(default = |_| Some("fallback".into()))]
@@ -162,7 +162,7 @@
 //! only when the whole child is absent; a supplied child still validates normally:
 //!
 //! ```rust
-//! use optionize::{optionized, Optionized};
+//! use optionize::{optionized, Upgrade};
 //! #[optionized]
 //! struct Endpoint { port: u16 }
 //! #[optionized]
@@ -181,7 +181,7 @@
 //! only when such a field is missing; skipped fields take their values from it too.
 //!
 //! ```rust
-//! use optionize::{optionized, Optionized};
+//! use optionize::{optionized, Upgrade};
 //!
 //! #[optionized]
 //! #[optionize(default)]
@@ -225,7 +225,7 @@
 //! The original subject's attributes remain in place.
 //!
 //! ```rust
-//! use optionize::{optionized, Optionized};
+//! use optionize::{optionized, Upgrade};
 //!
 //! #[optionized]
 //! #[optionize(name = "{}Patch", attrs(derive(Debug, Default)), attrs(), attrs(derive(Clone)))]
@@ -314,14 +314,14 @@
 //!
 //! ## Partial structs and skipped fields
 //!
-//! By default, objects implement [`PartialOptionized`], [`TryPatch`], [`Optionized`],
+//! By default, objects implement [`Optionize`], [`Merge`], [`TryPatch`], [`Upgrade`],
 //! and, unless a conversion can fail, [`Patch`].
 //! `partial` disables validation and upgrading. It also permits `skip`, which
 //! removes a field from the object and leaves that subject field untouched when
 //! patching. A skipped field need not implement `Default` when upgrading is disabled.
 //!
 //! ```rust
-//! use optionize::{optionized, Optionizable};
+//! use optionize::{optionized, Load, Downgrade};
 //!
 //! struct Connection(u32);
 //! #[optionized]
@@ -341,7 +341,7 @@
 //! A partial-only object cannot be upgraded:
 //!
 //! ```compile_fail
-//! use optionize::{optionized, Optionized};
+//! use optionize::{optionized, Upgrade};
 //! #[optionized]
 //! #[optionize(partial)]
 //! struct Config { port: u16 }
@@ -356,7 +356,7 @@
 //! with `default`, but not other field options.
 //!
 //! ```rust
-//! use optionize::{optionized, Optionized};
+//! use optionize::{optionized, Upgrade};
 //!
 //! #[optionized]
 //! #[optionize(partial(upgradable))]
@@ -383,7 +383,7 @@
 //! determined after conditional fields are removed.
 //!
 //! ```rust
-//! use optionize::{optionized, Optionized};
+//! use optionize::{optionized, Upgrade};
 //! #[optionized]
 //! struct Config {
 //!     #[cfg(any())]
@@ -399,7 +399,7 @@
 //! including lifetimes and const parameters. Borrows may refer to local values:
 //!
 //! ```rust
-//! use optionize::{optionized, Optionized};
+//! use optionize::{optionized, Upgrade};
 //!
 //! #[optionized]
 //! struct Window<'v, Value, const SIZE: usize> {
@@ -419,7 +419,7 @@
 //!
 //! ```rust
 //! use core::marker::PhantomData;
-//! use optionize::{optionized, Optionized};
+//! use optionize::{optionized, Upgrade};
 //!
 //! #[optionized]
 //! #[optionize(partial(upgradable, marked(name = data, attrs(doc = "Tracks the data type."))))]
@@ -440,7 +440,7 @@
 //!
 //! ```rust
 //! use core::marker::PhantomData;
-//! use optionize::{optionized, Optionized};
+//! use optionize::{optionized, Upgrade};
 //!
 //! #[optionized]
 //! struct Address(String, u16);
@@ -463,7 +463,7 @@
 //! represent an omitted update and do not need a presence check during upgrading.
 //!
 //! ```rust
-//! use optionize::{optionized, Optionizable, PartialOptionized};
+//! use optionize::{optionized, Load, Downgrade, Optionize, Merge};
 //!
 //! #[optionized]
 //! struct Config {
@@ -489,7 +489,7 @@
 //! patch is always present, but it still applies its own partial-update rules.
 //!
 //! ```rust
-//! use optionize::{optionized, Optionizable, PartialOptionized, Retain};
+//! use optionize::{optionized, Load, Downgrade, Optionize, Merge, Retain};
 //!
 //! #[optionized]
 //! struct Endpoint { host: String, port: u16 }
@@ -561,7 +561,7 @@
 //!
 //! ```rust
 //! use core::time::Duration;
-//! use optionize::{optionized, Optionizable, Optionized, Retain};
+//! use optionize::{optionized, Load, Downgrade, Upgrade, Retain};
 //!
 //! /// The object representation of a duration.
 //! #[derive(Debug, PartialEq)]
@@ -606,7 +606,7 @@
 //!
 //! ```rust
 //! use core::time::Duration;
-//! use optionize::{optionized, Optionizable, Optionized};
+//! use optionize::{optionized, Load, Downgrade, Upgrade};
 //!
 //! #[optionized]
 //! struct Config {
@@ -632,7 +632,7 @@
 //! Under `subject = ...`, the same option is spelled `try_into`. Only this direction
 //! may fail; downgrading still uses `into` or `From`.
 //!
-//! [`Optionized::validate`] checks completeness only and never converts. `upgrade()`
+//! [`Upgrade::validate`] checks completeness only and never converts. `upgrade()`
 //! runs every conversion before returning and reports each failure as an
 //! [`Error::Convert`] of its field. A missing field with a `default` is not converted.
 //! Since `upgrade()` consumes the patch, use a [borrowed object](#borrowed-objects) if
@@ -644,7 +644,7 @@
 //!
 //! ```rust
 //! use core::net::SocketAddr;
-//! use optionize::{optionized, Error, Optionizable, Optionized};
+//! use optionize::{optionized, Error, Load, Downgrade, Upgrade};
 //!
 //! #[optionized]
 //! #[derive(Debug)]
@@ -674,7 +674,7 @@
 //! A fallible object cannot be loaded infallibly:
 //!
 //! ```compile_fail,E0277
-//! use optionize::{optionized, Optionizable};
+//! use optionize::{optionized, Load, Downgrade};
 //! #[optionized]
 //! struct Config {
 //!     #[optionize(as = i64, with(try_from, into = i64::from))]
@@ -691,7 +691,7 @@
 //! every level staged successfully.
 //!
 //! ```compile_fail,E0277
-//! use optionize::{optionized, Optionizable};
+//! use optionize::{optionized, Load, Downgrade};
 //! #[optionized]
 //! struct Child {
 //!     #[optionize(as = i64, with(try_from, into = i64::from))]
@@ -707,7 +707,7 @@
 //! ```
 //!
 //! ```rust
-//! use optionize::{optionized, Optionizable};
+//! use optionize::{optionized, Load, Downgrade};
 //! #[optionized]
 //! struct Child {
 //!     #[optionize(as = i64, with(try_from, into = i64::from))]
@@ -749,7 +749,7 @@
 //! parsed as expressions; strings may use `<Value>`.
 //!
 //! ```rust
-//! use optionize::{optionized, Optionizable, Optionized};
+//! use optionize::{optionized, Load, Downgrade, Upgrade};
 //! mod wire {
 //!     pub struct ConfigPatch<Value> { pub value: Option<Value> }
 //! }
@@ -777,7 +777,7 @@
 //! selects the **subject** field, and `nest` names the nested **subject** type.
 //!
 //! ```rust
-//! use optionize::{optionized, Optionizable, Optionized, Retain};
+//! use optionize::{optionized, Load, Downgrade, Upgrade, Retain};
 //! mod model {
 //!     pub struct Endpoint { pub port: u16 }
 //!     pub struct Config<Value> { pub enabled: bool, pub data: Value, pub endpoint: Endpoint }
@@ -815,16 +815,16 @@
 //! subject type; the macro removes it from the local object. The same `partial`
 //! and upgrade-default rules apply. `subject` cannot be combined with `object`,
 //! struct-level `name`, or struct-level `attrs`. The object alone implements
-//! [`PartialOptionized`], [`Patch`], and [`TryPatch`]; the subject receives [`Optionizable`] methods and a
+//! [`Optionize`], [`Merge`], [`Patch`], and [`TryPatch`]; the subject receives [`Load`] and [`Downgrade`] methods and a
 //! [`Schema`] for borrowed comparisons.
 //!
 //! ## Borrowed objects
 //!
 //! `upgrade()` and `try_patch()` consume the object, so a failed conversion loses the
-//! raw data. A **borrowed object** implements [`Optionized`], [`TryPatch`], and
+//! raw data. A **borrowed object** implements [`Upgrade`], [`TryPatch`], and
 //! [`Patch`] for `&Object` instead of `Object`: nothing is moved out, the caller keeps
 //! the raw value to correct and retry, and the subject may borrow from it. The owned
-//! struct keeps [`PartialOptionized`] (`optionize`, `merge`), [`Schema`], and
+//! struct keeps [`Optionize`], [`Merge`], [`Schema`], and
 //! [`Retain`], and subjects still `downgrade()` into it.
 //!
 //! Write a `&` before the generated name, as in `name = "&{}Raw"`, or before an
@@ -832,7 +832,7 @@
 //! operations on a reference, or pass one to `load` and `try_load`:
 //!
 //! ```rust
-//! use optionize::{optionized, Optionizable, Optionized};
+//! use optionize::{optionized, Load, Downgrade, Upgrade};
 //!
 //! #[optionized]
 //! #[optionize(name = "&{}Raw")]
@@ -866,7 +866,7 @@
 //!   borrow from the object. A conversion without a function is cloned first and then
 //!   converted with `From<Raw>` or `TryFrom<Raw>`, which requires `Raw: Clone`.
 //! - A nested object is reached through its own borrowed implementation, so it must
-//!   be a borrowed object too: `nest = ChildRaw` requires `&ChildRaw: Optionized<Child>`,
+//!   be a borrowed object too: `nest = ChildRaw` requires `&ChildRaw: Upgrade<Child>`,
 //!   `TryPatch<Child>`, and, for the parent's `Patch`, `Patch<Child>`.
 //! - `default` callbacks keep the signature `fn(&Object) -> Value`, taking the owned
 //!   struct, not a reference to the reference.
@@ -878,7 +878,7 @@
 //! #[optionize(name = "&{}Raw")]
 //! struct Config { token: Token }
 //! let raw = ConfigRaw { token: Some(Token) };
-//! let _ = optionize::Optionized::<Config>::upgrade(&raw);
+//! let _ = optionize::Upgrade::<Config>::upgrade(&raw);
 //! ```
 //!
 //! A lifetime after the `&` names the borrow, as in `name = "&'a {}Raw"`; a lifetime
@@ -888,7 +888,7 @@
 //! an extra lifetime parameter.
 //!
 //! ```rust
-//! use optionize::{optionized, Optionized};
+//! use optionize::{optionized, Upgrade};
 //! mod wire {
 //!     pub struct Config { pub name: Option<String> }
 //! }
@@ -1020,7 +1020,7 @@
 //! Comparison requirements do not restrict other operations:
 //!
 //! ```rust
-//! use optionize::{optionized, Optionized};
+//! use optionize::{optionized, Upgrade};
 //! struct Connection;
 //! #[optionized]
 //! struct Config { connection: Connection }
@@ -1064,7 +1064,7 @@
 //! [`Error::Nested`] instead of a panic.
 //!
 //! ```rust
-//! use optionize::{optionized, Error, FieldInfo, Optionized, PartialOptionized};
+//! use optionize::{optionized, Error, FieldInfo, Upgrade, Optionize, Merge};
 //!
 //! #[optionized]
 //! struct Endpoint { port: u16 }
@@ -1114,7 +1114,7 @@
 //!
 //! ```rust
 //! use optionize as patches;
-//! use patches::Optionized;
+//! use patches::Upgrade;
 //!
 //! #[patches::optionized(crate = patches)]
 //! struct Config { port: u16 }
@@ -1130,8 +1130,8 @@ extern crate self as optionize;
 /// Generates an optionized version of a struct, replacing its fields with `Option<Value>` where applicable,
 /// and implements conversion and merge logic for partial updates and builders.
 ///
-/// This macro generates a new struct (by default named `{OriginalName}Optional`) and implements the `PartialOptionized`
-/// trait to allow seamless conversion and merging, and the `Patch` and `TryPatch` traits for patching between the full and the partial struct.
+/// This macro generates a new struct (by default named `{OriginalName}Optional`) and implements the `Optionize` and `Merge`
+/// traits to allow seamless conversion and merging, and the `Patch` and `TryPatch` traits for patching between the full and the partial struct.
 /// It also provides [`Retain`] automatically when the compared fields support
 /// equality; no additional attribute is needed.
 ///
@@ -1142,7 +1142,7 @@ extern crate self as optionize;
 /// Use `#[optionized(crate = path)]` to override automatic crate-path detection.
 ///
 /// - `name`: Overrides the generated struct's name. Use `{}` as a placeholder for the original struct name.
-///   A leading `&`, as in `"&{}Raw"`, makes the object borrowed: `TryPatch`, `Patch`, and `Optionized`
+///   A leading `&`, as in `"&{}Raw"`, makes the object borrowed: `TryPatch`, `Patch`, and `Upgrade`
 ///   are implemented for `&Object` so that `upgrade` and `try_patch` do not consume the raw data.
 ///   `"&'a {}Raw"` names the lifetime. See [Borrowed objects](crate#borrowed-objects).
 /// - `object`: Uses a user-defined optionized struct instead of generating one. The macro will only generate
@@ -1158,7 +1158,7 @@ extern crate self as optionize;
 ///   subject, which may come from another crate. Declare ordinary object fields
 ///   as `Option<Value>` (aliases also work). Accepts the same string-template and
 ///   unquoted-path syntax as `object`. Generic update bounds use
-///   `PartialOptionized<Subject>`, `TryPatch<Subject>`, and `Optionized<Subject>`. For `retain`, generic
+///   `Optionize<Subject>`, `Merge<Subject>`, `TryPatch<Subject>`, and `Upgrade<Subject>`. For `retain`, generic
 ///   baseline bounds use `Schema<Subject, Object>`; ordinary calls infer the mapping.
 ///   A qualified path such as `<T as Trait>::Assoc` is rejected: name the struct or a
 ///   type alias for it. This cannot be combined with `object`, struct-level `name`, or
@@ -1175,7 +1175,7 @@ extern crate self as optionize;
 ///   does not reset other lists. Inherited attributes keep their order and are
 ///   copied at most once per original attribute; explicit attributes are not deduplicated.
 /// - `partial`: Disables the validation and upgrading generated by default, while allowing skipped fields.
-///   - `upgradable`: Implements the `Optionized` trait, allowing the partial struct to be validated and "upgraded" to the full struct.
+///   - `upgradable`: Implements the `Upgrade` trait, allowing the partial struct to be validated and "upgraded" to the full struct.
 ///   - `marked`: If the original struct has type parameters or lifetimes that are not used by the generated struct (e.g., due to skipped fields),
 ///     the generated struct will fail to compile. `marked` injects a `PhantomData` field to consume those generic parameters.
 ///     - For unit structs, this changes the generated struct to a tuple struct (or a named struct if `name` is specified).
@@ -1213,7 +1213,7 @@ extern crate self as optionize;
 ///   Defaults do not affect patching, merging, or retaining, and cannot be combined with `flatten`.
 ///   With `partial`, requires `upgradable`.
 /// - `nest = Type` or `nest = "Type"`: Delegates this field to a nested object that implements
-///   `PartialOptionized` and `TryPatch` (and `Optionized` when upgrading is enabled); the parent
+///   `Optionize`, `Merge`, and `TryPatch` (and `Upgrade` when upgrading is enabled); the parent
 ///   implements `Patch` only when the nested object does. With `subject = ...`,
 ///   name the nested subject instead; the declared field already supplies its object type.
 ///   Generic arguments must be explicit. String paths for `nest` do not substitute `{}`.
@@ -1241,10 +1241,16 @@ pub use optionize_macros::optionized;
 #[cfg(test)]
 mod tests;
 
+mod convert;
 mod error;
+mod merge;
+mod patch;
 mod retain;
 
+pub use convert::{Downgrade, Optionize, Upgrade};
 pub use error::{Error, ErrorCollection, FieldInfo, TypeInfo};
+pub use merge::Merge;
+pub use patch::{Load, Patch, TryPatch};
 pub use retain::{Retain, Schema};
 
 #[doc(hidden)]
@@ -1253,257 +1259,4 @@ pub mod __private {
 
     pub use crate::retain::*;
     pub use optionize_macros::{Optionize, Prepare, discard, expand};
-}
-
-/// Relates a partial object to its complete subject.
-/// Allows extracting partial data from a full struct and merging two partial
-/// structs together. Applying a partial object to a subject is split off into
-/// [`Patch`] and [`TryPatch`], so an object may patch fallibly.
-///
-/// The macro implements this trait for the optionized object. Complete subjects
-/// expose borrowed baselines through [`Schema`] and receive [`Optionizable`]
-/// extension methods. They do not implement this partial-update trait:
-///
-/// ```compile_fail,E0277
-/// use optionize::{optionized, PartialOptionized};
-/// #[optionized]
-/// struct Config { enabled: bool }
-/// fn accept_partial<Patch: PartialOptionized<Config>>(_: Patch) {}
-/// accept_partial(ConfigOptional { enabled: Some(true) });
-/// accept_partial(Config { enabled: true });
-/// ```
-pub trait PartialOptionized<Subject>: Sized {
-    /// Consumes the subject and converts it into its optionized version.
-    /// Generated implementations populate managed fields, recursively optionizing
-    /// nested fields. Flattened fields keep their unwrapped form; skipped fields
-    /// are discarded.
-    fn optionize(subject: Subject) -> Self;
-
-    /// Merges another optionized struct into this one.
-    /// By default, `Some` values from the `other` struct will overwrite values in `self`.
-    /// `None` values from the `other` struct will leave `self` unchanged.
-    /// Generated nested fields merge recursively; flattened fields always participate.
-    fn merge(&mut self, other: Self);
-}
-
-/// Patches a subject in two phases, so a failed patch leaves it untouched.
-///
-/// [`stage`](Self::stage) does everything that can fail and keeps the result in
-/// [`Staged`](Self::Staged); [`apply`](Self::apply) then writes it and cannot fail.
-/// A nested object stages before any sibling is applied, which keeps the subject
-/// unchanged on failure, children included. The macro implements this trait for
-/// every generated object, with [`ErrorCollection`] errors; whether an object can
-/// fail is expressed by [`Patch`], not by these errors.
-///
-/// Use [`Patch`] for objects that cannot fail.
-pub trait TryPatch<Subject>: Sized {
-    /// The validated patch, ready to apply.
-    type Staged;
-
-    /// The failures of [`stage`](Self::stage). Like [`Optionized::UpgradeErrors`],
-    /// the collection may borrow, but its errors must be `Send + Sync + 'static` so
-    /// a parent can store them as sources.
-    type PatchErrors: IntoIterator<Item: core::error::Error + Send + Sync + 'static>;
-
-    /// Prepares the patch without touching any subject.
-    fn stage(self) -> Result<Self::Staged, Self::PatchErrors>;
-
-    /// Writes a staged patch into the subject.
-    fn apply(staged: Self::Staged, subject: &mut Subject);
-
-    /// Stages the patch and applies it, leaving the subject unchanged on failure.
-    fn try_patch(self, subject: &mut Subject) -> Result<(), Self::PatchErrors> {
-        Self::apply(self.stage()?, subject);
-        Ok(())
-    }
-}
-
-/// Patches a subject with the values of an optionized struct.
-/// If a field is `Some`, it will overwrite the subject's corresponding field.
-/// If it is `None`, the subject's field remains unchanged. Generated nested
-/// fields patch recursively; flattened fields always participate, and skipped
-/// subject fields remain unchanged.
-///
-/// Generated objects implement it unless one of their conversions can fail, and
-/// require it from every nested object, so it is inferred through the tree.
-#[diagnostic::on_unimplemented(
-    message = "`{Self}` cannot patch `{Subject}` infallibly",
-    label = "patching this type can fail",
-    note = "a conversion in `{Self}` or in one of its nested objects can fail; use `try_patch` or `try_load`"
-)]
-pub trait Patch<Subject> {
-    /// Applies the patch to the subject.
-    fn patch(self, subject: &mut Subject);
-}
-
-/// Provides extension methods on the original subject struct to easily work with its
-/// [`PartialOptionized`] counterpart. The object type is usually inferred from
-/// the supplied patch or expected return type. Each method requires only the
-/// trait it uses, so an object that cannot patch infallibly can still downgrade.
-pub trait Optionizable<Object>: Sized {
-    /// Loads values from the provided partial struct into `self`.
-    /// Delegates to [`Patch::patch`], including nested and flattened field behavior.
-    fn load(&mut self, object: Object)
-    where
-        Object: Patch<Self>,
-    {
-        object.patch(self);
-    }
-
-    /// Loads values like [`load`](Self::load), leaving `self` unchanged on failure.
-    /// Delegates to [`TryPatch::try_patch`].
-    fn try_load(&mut self, object: Object) -> Result<(), <Object as TryPatch<Self>>::PatchErrors>
-    where
-        Object: TryPatch<Self>,
-    {
-        object.try_patch(self)
-    }
-
-    /// Converts `self` into its partial/optionized version.
-    /// Delegates to [`PartialOptionized::optionize`], populating managed fields.
-    /// Skipped subject fields are discarded.
-    fn downgrade(self) -> Object
-    where
-        Object: PartialOptionized<Self>,
-    {
-        Object::optionize(self)
-    }
-}
-
-/// Validates a partial object's completeness and upgrades it to the full subject.
-///
-/// The macro implements this trait by default. `partial` disables it;
-/// `partial(upgradable)` restores it while allowing skipped fields.
-///
-/// `Subject` is a trait parameter so a crate can implement this trait for an
-/// external object (e.g. generated protobuf) when the subject is local. There is
-/// one implementation per `(Self, Subject)` combination, allowing several
-/// subjects per object. Calls infer the subject when the complete type is uniquely
-/// determined. A generic helper names the subject in its bound and can use the
-/// corresponding associated error type:
-///
-/// ```rust
-/// use optionize::{optionized, Optionized};
-///
-/// fn upgrade<Patch, Subject>(patch: Patch) -> Result<Subject, Patch::UpgradeErrors>
-/// where
-///     Patch: Optionized<Subject>,
-/// {
-///     patch.upgrade()
-/// }
-///
-/// #[optionized]
-/// struct Config<Value> { value: Value }
-/// let config = upgrade(ConfigOptional { value: Some(String::from("node")) }).unwrap();
-/// assert_eq!(config.value, "node");
-/// ```
-///
-/// If an object has several subjects, select one through the result type for
-/// `upgrade()`, or use `Optionized::<Subject>::validate(&object)` for validation:
-///
-/// ```rust
-/// use optionize::{optionized, Optionized};
-/// struct Patch { value: Option<u32> }
-/// #[optionized]
-/// #[optionize(object = Patch)]
-/// struct First { value: u32 }
-/// #[optionized]
-/// #[optionize(object = Patch)]
-/// struct Second { value: u32 }
-///
-/// let patch = Patch { value: Some(7) };
-/// Optionized::<First>::validate(&patch).unwrap();
-/// let first: First = patch.upgrade().unwrap();
-/// assert_eq!(first.value, 7);
-/// let second = Optionized::<Second>::upgrade(Patch { value: Some(9) }).unwrap();
-/// assert_eq!(second.value, 9);
-/// ```
-///
-/// An unconstrained validation call cannot select between those subjects:
-///
-/// ```compile_fail,E0284
-/// # use optionize::{optionized, Optionized};
-/// # struct Patch { value: Option<u32> }
-/// # #[optionized]
-/// # #[optionize(object = Patch)]
-/// # struct First { value: u32 }
-/// # #[optionized]
-/// # #[optionize(object = Patch)]
-/// # struct Second { value: u32 }
-/// Patch { value: Some(1) }.validate().unwrap();
-/// ```
-///
-/// Neither can an upgrade whose result has no known type:
-///
-/// ```compile_fail,E0284
-/// # use optionize::{optionized, Optionized};
-/// # struct Patch { value: Option<u32> }
-/// # #[optionized]
-/// # #[optionize(object = Patch)]
-/// # struct First { value: u32 }
-/// # #[optionized]
-/// # #[optionize(object = Patch)]
-/// # struct Second { value: u32 }
-/// let _ = Patch { value: Some(1) }.upgrade().unwrap();
-/// ```
-///
-/// Even one generic implementation needs type information if a subject parameter
-/// cannot be determined from the object. Here `Value` exists only on `Config<Value>`:
-///
-/// ```compile_fail,E0282
-/// use core::marker::PhantomData;
-/// use optionize::{optionized, Optionized};
-/// struct Patch { value: Option<u32> }
-/// #[optionized]
-/// #[optionize(object = Patch, partial(upgradable))]
-/// struct Config<Value> {
-///     value: u32,
-///     #[optionize(skip)]
-///     marker: PhantomData<Value>,
-/// }
-/// let _ = Patch { value: Some(1) }.upgrade().unwrap();
-/// ```
-///
-/// Provide the missing argument through `Config<Value>` or the trait parameter:
-///
-/// ```rust
-/// # use core::marker::PhantomData;
-/// # use optionize::{optionized, Optionized};
-/// # struct Patch { value: Option<u32> }
-/// # #[optionized]
-/// # #[optionize(object = Patch, partial(upgradable))]
-/// # struct Config<Value> {
-/// #     value: u32,
-/// #     #[optionize(skip)]
-/// #     marker: PhantomData<Value>,
-/// # }
-/// let config: Config<String> = Patch { value: Some(7) }.upgrade().unwrap();
-/// assert_eq!(config.value, 7);
-/// Optionized::<Config<String>>::validate(&Patch { value: Some(7) }).unwrap();
-/// ```
-#[diagnostic::on_unimplemented(
-    message = "The type `{Self}` cannot be upgraded to `{Subject}`",
-    label = "Nested type lacks upgrade logic",
-    note = "Ensure the subject of `{Self}` is not annotated partial, or is annotated with `#[optionize(partial(upgradable))]`"
-)]
-pub trait Optionized<Subject>: Sized {
-    /// Validation and upgrade failures; generated implementations use [`ErrorCollection`].
-    /// Custom collections may carry non-static borrows. Their yielded errors must
-    /// be `Send + Sync + 'static` so nested upgrades can store them as sources.
-    type UpgradeErrors: IntoIterator<Item: core::error::Error + Send + Sync + 'static>;
-
-    /// Validates that all fields inside the optionized struct that are required for upgrading
-    /// contain a value (i.e. are `Some`). It only checks completeness, recursively,
-    /// and never converts a value.
-    /// Returns a collection of errors if any fields are missing or if nested validations fail.
-    fn validate(&self) -> Result<(), Self::UpgradeErrors>;
-
-    /// Validates and upgrades the optionized struct into the full subject struct.
-    /// Returns `Ok(Subject)` if all required fields are present, otherwise returns
-    /// `Err(Self::UpgradeErrors)`. Generated implementations prepare defaults before
-    /// moving fields and report a nested object that fails here as an error, since
-    /// callbacks can affect shared interior state.
-    /// Consumes the object in either case; call [`Self::validate`] first to keep an
-    /// invalid patch available for correction.
-    fn upgrade(self) -> Result<Subject, Self::UpgradeErrors>;
 }

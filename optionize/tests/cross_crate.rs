@@ -1,6 +1,6 @@
 use core::marker::PhantomData;
 
-use optionize::{Optionizable, Optionized, PartialOptionized, Retain, Schema, optionized};
+use optionize::{Downgrade, Load, Merge, Retain, Schema, Upgrade, optionized};
 use optionize_test_models as models;
 
 #[optionized]
@@ -68,7 +68,7 @@ struct SubjectOnlyGeneric<Value> {
 
 fn convert<Patch, Subject>(patch: Patch) -> Result<Subject, Patch::UpgradeErrors>
 where
-    Patch: Optionized<Subject>,
+    Patch: Upgrade<Subject>,
 {
     patch.upgrade()
 }
@@ -112,12 +112,12 @@ fn partial_operations_support_external_objects() {
 fn optionized_selects_the_explicit_subject_for_shared_objects() {
     let patch = models::Shared::default();
 
-    assert!(Optionized::<RequiredSubject>::validate(&patch).is_err());
-    Optionized::<NullableSubject>::validate(&patch).unwrap();
+    assert!(Upgrade::<RequiredSubject>::validate(&patch).is_err());
+    Upgrade::<NullableSubject>::validate(&patch).unwrap();
 
-    let nullable = Optionized::<NullableSubject>::upgrade(patch).unwrap();
+    let nullable = Upgrade::<NullableSubject>::upgrade(patch).unwrap();
     assert_eq!(nullable.value, None);
-    assert!(Optionized::<RequiredSubject>::upgrade(models::Shared::default()).is_err());
+    assert!(Upgrade::<RequiredSubject>::upgrade(models::Shared::default()).is_err());
 }
 
 #[test]
@@ -226,7 +226,7 @@ fn nested_operations_propagate_generic_trait_bounds() {
 fn optionized_accepts_explicit_subject_only_parameters() {
     let patch = models::ErasedGeneric { value: Some(13) };
 
-    Optionized::<SubjectOnlyGeneric<u8>>::validate(&patch).unwrap();
+    Upgrade::<SubjectOnlyGeneric<u8>>::validate(&patch).unwrap();
     let full: SubjectOnlyGeneric<u8> = patch.upgrade().unwrap();
     assert_eq!(full.value, 13);
 }

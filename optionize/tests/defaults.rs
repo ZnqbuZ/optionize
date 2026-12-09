@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use optionize::{
-    Error, Optionizable, Optionized, PartialOptionized, Patch, Retain, TryPatch, optionized,
+    Downgrade, Error, Load, Merge, Optionize, Patch, Retain, TryPatch, Upgrade, optionized,
 };
 use optionize_test_models as models;
 
@@ -304,13 +304,16 @@ mod shared_state {
         }
     }
 
-    impl PartialOptionized<u32> for Object {
+    impl Optionize<u32> for Object {
         fn optionize(value: u32) -> Self {
             Self {
                 value: Rc::new(Cell::new(Some(value))),
                 upgrade_calls: Rc::new(Cell::new(0)),
             }
         }
+    }
+
+    impl Merge<u32> for Object {
         fn merge(&mut self, other: Self) {
             if other.value.get().is_some() {
                 self.value.set(other.value.get());
@@ -337,7 +340,7 @@ mod shared_state {
         }
     }
 
-    impl Optionized<u32> for Object {
+    impl Upgrade<u32> for Object {
         type UpgradeErrors = Vec<std::io::Error>;
         fn validate(&self) -> Result<(), Self::UpgradeErrors> {
             self.value

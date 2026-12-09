@@ -48,7 +48,7 @@ optionize = "0.5"
 ```
 
 ```rust
-use optionize::{optionized, Optionizable, Retain};
+use optionize::{optionized, Downgrade, Load, Retain};
 
 #[optionized]
 struct Config {
@@ -95,9 +95,9 @@ rename it to `ConfigPatch` with `#[optionize(name = "{}Patch")]`.
 | Check completeness | `patch.validate()` | Borrow the patch and collect missing fields and nested failures. |
 | Build a complete value | `patch.upgrade()` | Consume the patch and return a value or structured errors. |
 
-Import `Optionizable` for `load`, `try_load`, and `downgrade`; `PartialOptionized`
-for `merge` and `optionize`; `Patch` for the patch-side `patch(&mut config)` method
-and `TryPatch` for `try_patch(&mut config)`; `Optionized` for `validate` and
+Import `Load` for `load` and `try_load`, `Downgrade` for `downgrade`, `Optionize`
+for `optionize`, and `Merge` for `merge`; `Patch` for the patch-side `patch(&mut config)` method
+and `TryPatch` for `try_patch(&mut config)`; `Upgrade` for `validate` and
 `upgrade`; and `Retain` for `retain`.
 
 `retain` requires comparison support for the fields it compares; these bounds
@@ -110,7 +110,7 @@ you have enough information to build the complete configuration. Parsing those
 inputs is handled by your application.
 
 ```rust
-use optionize::{optionized, Optionized, PartialOptionized};
+use optionize::{optionized, Merge, Upgrade};
 
 #[optionized]
 #[optionize(attrs(derive(Default)))]
@@ -163,7 +163,7 @@ it has an upgrade default; an explicit clear is a supplied value.
 Use `nest` to update selected fields inside an existing child struct:
 
 ```rust
-use optionize::{optionized, Optionizable};
+use optionize::{optionized, Downgrade, Load};
 
 #[optionized]
 struct Database {

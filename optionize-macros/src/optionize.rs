@@ -279,12 +279,14 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
                                 .then(|| pqs! { *span => #object: ::core::convert::From<#ty> }),
                             matches!(convert.upgrade, UpgradeConversion::Infallible(None))
                                 .then(|| pqs! { *span => #ty: ::core::convert::From<#object> }),
+                            None,
                         ]);
                     }
                     let nest = nest.as_ref()?;
                     Some([
                         Some(pqs! { *span => #nest: #krate::Schema<#ty> }),
-                        Some(pqs! { *span => #nest: #krate::PartialOptionized<#ty> }),
+                        Some(pqs! { *span => #nest: #krate::Optionize<#ty> }),
+                        Some(pqs! { *span => #nest: #krate::Merge<#ty> }),
                     ])
                 })
                 .flatten()
@@ -370,7 +372,7 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
             borrow,
         )
     };
-    // `TryPatch`, `Patch`, and `Optionized` are implemented for the target: the
+    // `TryPatch`, `Patch`, and `Upgrade` are implemented for the target: the
     // object, or a reference to it when borrowed.
     let borrow_lifetime = borrow.as_ref().map(|(lifetime, _)| lifetime);
     #[allow(non_snake_case)]
@@ -562,12 +564,14 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
 
     output.extend(q! {
         #[automatically_derived]
-        impl #impl_generics #krate::Optionizable<#Object> for #Subject #where_clause {}
+        impl #impl_generics #krate::Load<#Object> for #Subject #where_clause {}
+        #[automatically_derived]
+        impl #impl_generics #krate::Downgrade<#Object> for #Subject #where_clause {}
     });
     if borrow.is_some() {
         output.extend(q! {
             #[automatically_derived]
-            impl #target_impl_generics #krate::Optionizable<#Target> for #Subject #where_clause {}
+            impl #target_impl_generics #krate::Load<#Target> for #Subject #where_clause {}
         });
     }
 
@@ -601,8 +605,11 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
 
         output.extend(q! {
             #[automatically_derived]
-            impl #impl_generics #krate::PartialOptionized<#Subject> for #Object #where_clause {
+            impl #impl_generics #krate::Optionize<#Subject> for #Object #where_clause {
                 #optionize
+            }
+            #[automatically_derived]
+            impl #impl_generics #krate::Merge<#Subject> for #Object #where_clause {
                 #merge
             }
         });
@@ -774,9 +781,9 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
                         };
                         let nest = access.reference(nest);
                         Some([
-                            pqs! { *span => #nest: #krate::Optionized<#ty> },
+                            pqs! { *span => #nest: #krate::Upgrade<#ty> },
                             // Only the yielded errors are boxed; their collection may borrow.
-                            pqs! { *span => <<#nest as #krate::Optionized<#ty>>::UpgradeErrors as ::core::iter::IntoIterator>::Item: 'static },
+                            pqs! { *span => <<#nest as #krate::Upgrade<#ty>>::UpgradeErrors as ::core::iter::IntoIterator>::Item: 'static },
                         ])
                     })
                     .flatten(),
@@ -855,7 +862,7 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
             qs! { span =>
                 #[inline]
                 fn upgrade(#this) -> ::core::result::Result<#Subject, Self::UpgradeErrors> {
-                    <Self as #krate::Optionized<#Subject>>::validate(&#this)?;
+                    <Self as #krate::Upgrade<#Subject>>::validate(&#this)?;
                     #default
                     #(#defaults)*
                     // Every field is upgraded before returning, to report all failures.
@@ -874,7 +881,7 @@ fn parse(krate: Crate, input: TokenStream) -> Result<TokenStream> {
 
         output.extend(qs! { span =>
             #[automatically_derived]
-            impl #target_impl_generics #krate::Optionized<#Subject> for #Target #where_clause {
+            impl #target_impl_generics #krate::Upgrade<#Subject> for #Target #where_clause {
                 type UpgradeErrors = #krate::ErrorCollection;
                 #validate
                 #upgrade

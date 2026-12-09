@@ -1,4 +1,4 @@
-use optionize::{Error, FieldInfo, Optionizable, Optionized, Retain, optionized};
+use optionize::{Downgrade, Error, FieldInfo, Retain, Upgrade, optionized};
 
 mod wire {
     #[derive(Debug, PartialEq)]
