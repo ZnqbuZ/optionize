@@ -1,5 +1,7 @@
 use super::*;
 
+mod snapshots;
+
 fn errors(input: TokenStream) -> Vec<String> {
     parse(Crate::default(), input)
         .expect_err("invalid attributes must be rejected")

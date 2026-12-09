@@ -1,10 +1,8 @@
 use darling::{Error, Result};
-use proc_macro2::{Ident, Span, TokenStream};
-use quote::format_ident;
-use std::collections::HashSet;
+use proc_macro2::Ident;
 use syn::ext::IdentExt;
 use syn::punctuated::Punctuated;
-use syn::{Attribute, LitStr, Member, Meta, Token, WhereClause, WherePredicate};
+use syn::{Attribute, LitStr, Member, Meta, Token};
 
 pub(super) fn format<Parsed: syn::parse::Parse>(pattern: &LitStr, ident: &Ident) -> Result<Parsed> {
     let value = pattern.value().replace("{}", &ident.unraw().to_string());
@@ -33,48 +31,11 @@ pub(super) fn is_deprecated(attr: &Attribute) -> bool {
                 .is_ok_and(|lints| lints.iter().any(|lint| lint.path().is_ident("deprecated"))))
 }
 
-pub(super) fn member_to_string(member: &Member) -> String {
+pub(super) fn name(member: &Member) -> String {
     match member {
         Member::Named(ident) => ident.unraw().to_string(),
         Member::Unnamed(index) => index.index.to_string(),
     }
-}
-
-pub(super) fn extend_where_clause(
-    where_clause: &mut WhereClause,
-    predicates: impl IntoIterator<Item = WherePredicate>,
-) {
-    let mut seen = where_clause
-        .predicates
-        .iter()
-        .cloned()
-        .collect::<HashSet<_>>();
-    where_clause.predicates.extend(
-        predicates
-            .into_iter()
-            .filter(|predicate| seen.insert(predicate.clone())),
-    );
-}
-
-pub(super) fn collect_idents(tokens: TokenStream, idents: &mut HashSet<String>) {
-    for token in tokens {
-        match token {
-            proc_macro2::TokenTree::Ident(ident) => {
-                idents.insert(ident.unraw().to_string());
-            }
-            proc_macro2::TokenTree::Group(group) => collect_idents(group.stream(), idents),
-            _ => {}
-        }
-    }
-}
-
-pub(super) fn new_ident(name: &str, idents: &HashSet<String>) -> Ident {
-    let (mut ident, mut i) = (name.to_owned(), 0);
-    while idents.contains(&ident) {
-        ident = format!("{name}{i:X}");
-        i += 1;
-    }
-    format_ident!("{ident}", span = Span::mixed_site())
 }
 
 // Tokens written by this macro only borrow the location of `$span`, so
