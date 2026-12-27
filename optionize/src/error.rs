@@ -1,9 +1,8 @@
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
-use core::fmt;
-use core::fmt::Display;
-use derive_more::{AsMut, AsRef, Deref, DerefMut, Error, From, Into, IntoIterator};
+use core::fmt::{self, Display};
+use core::ops::{Deref, DerefMut};
 
 #[derive(Debug)]
 pub enum FieldInfo {
@@ -81,7 +80,7 @@ impl Error {
         }
     }
 
-    pub(crate) fn format(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn format(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "\n    - {}: {}", self.description(), self.field())?;
         if let Self::Nested { source, .. } | Self::Convert { source, .. } = self {
             write!(f, "\n      - {}", source)?;
@@ -111,12 +110,80 @@ impl core::error::Error for Error {
     }
 }
 
-#[derive(Debug, Default, From, Into, Deref, DerefMut, AsRef, AsMut, IntoIterator, Error)]
-#[as_ref(forward)]
-#[as_mut(forward)]
-#[into_iterator(owned, ref, ref_mut)]
+#[derive(Debug, Default)]
 pub struct ErrorCollection {
     pub errors: Vec<Error>,
+}
+
+impl Deref for ErrorCollection {
+    type Target = Vec<Error>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.errors
+    }
+}
+
+impl DerefMut for ErrorCollection {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.errors
+    }
+}
+
+impl From<Vec<Error>> for ErrorCollection {
+    fn from(errors: Vec<Error>) -> Self {
+        Self { errors }
+    }
+}
+
+impl From<ErrorCollection> for Vec<Error> {
+    fn from(collection: ErrorCollection) -> Self {
+        collection.errors
+    }
+}
+
+impl<Target: ?Sized> AsRef<Target> for ErrorCollection
+where
+    Vec<Error>: AsRef<Target>,
+{
+    fn as_ref(&self) -> &Target {
+        self.errors.as_ref()
+    }
+}
+
+impl<Target: ?Sized> AsMut<Target> for ErrorCollection
+where
+    Vec<Error>: AsMut<Target>,
+{
+    fn as_mut(&mut self) -> &mut Target {
+        self.errors.as_mut()
+    }
+}
+
+impl IntoIterator for ErrorCollection {
+    type Item = Error;
+    type IntoIter = alloc::vec::IntoIter<Error>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.errors.into_iter()
+    }
+}
+
+impl<'e> IntoIterator for &'e ErrorCollection {
+    type Item = &'e Error;
+    type IntoIter = core::slice::Iter<'e, Error>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.errors.iter()
+    }
+}
+
+impl<'e> IntoIterator for &'e mut ErrorCollection {
+    type Item = &'e mut Error;
+    type IntoIter = core::slice::IterMut<'e, Error>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.errors.iter_mut()
+    }
 }
 
 impl Display for ErrorCollection {
@@ -137,6 +204,8 @@ impl Display for ErrorCollection {
         Ok(())
     }
 }
+
+impl core::error::Error for ErrorCollection {}
 
 impl FromIterator<Error> for ErrorCollection {
     fn from_iter<Iterable: IntoIterator<Item = Error>>(iter: Iterable) -> Self {
@@ -213,7 +282,7 @@ mod tests {
             "Failed to convert field in `ConfigOptional` -> `Config`: `addr`"
         );
         assert!(core::error::Error::source(&error).is_some());
-        let errors: ErrorCollection = vec![error].into();
+        let errors = ErrorCollection::from(vec![error]);
         assert_eq!(
             errors.to_string(),
             concat!(
@@ -231,7 +300,7 @@ mod tests {
             subject: "Alpha",
             object: "AlphaOptional",
         };
-        let errors: ErrorCollection = vec![
+        let errors = ErrorCollection::from(vec![
             missing("last"),
             Error::Nested {
                 ty: alpha,
@@ -245,8 +314,7 @@ mod tests {
                 ty: alpha,
                 field: FieldInfo::Identical("name"),
             },
-        ]
-        .into();
+        ]);
         assert_eq!(
             errors.to_string(),
             concat!(
@@ -270,8 +338,9 @@ mod tests {
 
     #[test]
     fn error_collection_collects_extends_and_iterates_in_insertion_order() {
-        let mut errors: ErrorCollection =
-            [missing("first"), missing("second")].into_iter().collect();
+        let mut errors = [missing("first"), missing("second")]
+            .into_iter()
+            .collect::<ErrorCollection>();
         errors.extend([missing("third")]);
         let fields = (&errors)
             .into_iter()
@@ -296,6 +365,16 @@ mod tests {
             }) if field == name));
         }
         assert!(errors.next().is_none());
+    }
+
+    #[test]
+    fn error_collection_converts_from_into_and_borrows_as_a_vec() {
+        let mut errors = ErrorCollection::from(vec![missing("first")]);
+        errors.push(missing("second"));
+        AsMut::<[Error]>::as_mut(&mut errors).reverse();
+        assert_eq!(AsRef::<Vec<Error>>::as_ref(&errors).len(), 2);
+        let errors = Vec::<Error>::from(errors);
+        assert_eq!(errors[0].field().to_string(), "`second`");
     }
 
     #[test]

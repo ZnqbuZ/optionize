@@ -10,9 +10,9 @@ mod patch;
 mod schema;
 
 use darling::util::Override;
-use derive_more::Deref;
 use proc_macro2::{Span, TokenStream};
 use quote::ToTokens;
+use std::ops::Deref;
 use syn::{Generics, Type, WhereClause, WherePredicate};
 
 use super::field::{Conversion, FieldIr, Managed, UpgradeConversion, Value};
@@ -22,8 +22,15 @@ use super::utils::span;
 macro_rules! views {
     ($($(#[$attr:meta])* $name:ident,)*) => {$(
         $(#[$attr])*
-        #[derive(Deref)]
         struct $name<'m>(&'m Mapping);
+
+        impl Deref for $name<'_> {
+            type Target = Mapping;
+
+            fn deref(&self) -> &Mapping {
+                self.0
+            }
+        }
     )*};
 }
 

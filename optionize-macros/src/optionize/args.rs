@@ -1,9 +1,9 @@
 use darling::util::{Flag, Override};
 use darling::{Error, FromAttributes, FromMeta, Result};
-use derive_more::Deref;
 use proc_macro_crate::{FoundCrate, crate_name};
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, format_ident};
+use std::ops::Deref;
 use syn::parse::{Parse, ParseStream};
 use syn::spanned::Spanned;
 use syn::{
@@ -47,11 +47,18 @@ impl ToTokens for Crate {
 ///
 /// darling's `SpannedValue` spans the value or the list contents instead, so
 /// errors about the whole option would point inside it.
-#[derive(Debug, Deref)]
+#[derive(Debug)]
 pub(super) struct Keyed<T> {
-    #[deref]
     value: T,
     span: Span,
+}
+
+impl<T> Deref for Keyed<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.value
+    }
 }
 
 impl<T> Keyed<T> {
@@ -255,10 +262,9 @@ impl ToTokens for FunctionArg {
     }
 }
 
-#[derive(Debug, Default, Deref, FromAttributes)]
+#[derive(Debug, Default, FromAttributes)]
 #[darling(default, attributes(optionize), and_then = "Self::finalize")]
 pub(super) struct StructArgs {
-    #[deref]
     #[darling(flatten)]
     pub(super) general: GeneralArgs,
     pub(super) partial: Option<Keyed<Override<PartialArgs>>>,
@@ -279,14 +285,14 @@ impl StructArgs {
         }
 
         if self.object.is_some() || self.subject.is_some() {
-            if let Some(name) = &self.name {
+            if let Some(name) = &self.general.name {
                 errors.push(
                     Error::custom("`name` cannot be used when `object` or `subject` is specified")
                         .with_span(name),
                 );
             }
 
-            if let Some(span) = self.attrs.span() {
+            if let Some(span) = self.general.attrs.span() {
                 errors.push(
                     Error::custom("`attrs` cannot be used when `object` or `subject` is specified")
                         .with_span(&span),
@@ -332,10 +338,9 @@ pub(super) struct WithArgs {
     pub(super) try_into: Option<Keyed<Override<FunctionArg>>>,
 }
 
-#[derive(Debug, Default, Deref, FromAttributes)]
+#[derive(Debug, Default, FromAttributes)]
 #[darling(default, attributes(optionize), and_then = "Self::finalize")]
 pub(super) struct FieldArgs {
-    #[deref]
     #[darling(flatten)]
     pub(super) general: GeneralArgs,
     pub(super) flatten: Flag,

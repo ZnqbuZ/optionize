@@ -287,7 +287,7 @@ impl FieldIr {
                 subject: at(index),
                 object: at(position),
             };
-            if let Some(name) = &args.name {
+            if let Some(name) = &args.general.name {
                 let Some(ident) = &field.ident else {
                     return Err(
                         Error::custom("`name` attribute cannot be used on unnamed fields")

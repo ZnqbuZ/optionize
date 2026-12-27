@@ -9,11 +9,8 @@ categories.workspace = true
 description = "A procedural macro to generate optionized versions of structs for partial configurations, updates, and builders"
 readme = "../README.md"
 
-[lib]
-
 [dependencies]
 optionize-macros = { workspace = true }
-derive_more = { version = "2.1.1", features = ["as_ref", "deref", "deref_mut", "error", "from", "into", "into_iterator"] }
 
 [dev-dependencies]
 anyhow = "1"
