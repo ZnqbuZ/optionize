@@ -154,7 +154,7 @@ pub trait Downgrade<Object>: Sized {
 /// ```
 #[diagnostic::on_unimplemented(
     message = "The type `{Self}` cannot be upgraded to `{Subject}`",
-    label = "Nested type lacks upgrade logic",
+    label = "lacks upgrade logic",
     note = "Ensure the subject of `{Self}` is not annotated partial, or is annotated with `#[optionize(partial(upgradable))]`"
 )]
 pub trait Upgrade<Subject>: Sized {
