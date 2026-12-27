@@ -1245,6 +1245,11 @@ pub use optionize_macros::optionized;
 #[cfg(test)]
 mod tests;
 
+// Compile the examples of the README with the documentation tests.
+#[cfg(doctest)]
+#[doc = include_str!("../../README.md")]
+mod readme {}
+
 mod convert;
 mod error;
 mod merge;

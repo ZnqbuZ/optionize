@@ -42,9 +42,8 @@ Operations move values without requiring `Clone`. The runtime crate supports
 
 Works on stable Rust 1.88 or later, from both edition 2021 and edition 2024 crates.
 
-```toml
-[dependencies]
-optionize = "0.5"
+```sh
+cargo add optionize
 ```
 
 ```rust
