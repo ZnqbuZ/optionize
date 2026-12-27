@@ -1,7 +1,7 @@
 use proc_macro2::TokenStream;
 
 use super::super::field::{Conversion, FieldIr, Managed, Value};
-use super::super::mapping::{Receiver, Types};
+use super::super::mapping::Types;
 use super::super::utils::{pqs, span};
 use super::{Load, Patch, TryPatch};
 
@@ -10,28 +10,14 @@ impl Load<'_> {
         span!(self.span);
         let krate = &self.krate;
         let Types {
-            subject,
-            object,
-            target,
-            ..
+            subject, target, ..
         } = &self.types;
-        let common = &self.bounds.common;
-        let owned = self.implement(
-            &self.params.base,
-            q! { #krate::Load<#object> for #subject },
-            common,
+        self.implement(
+            &self.params.target,
+            q! { #krate::Load<#target> for #subject },
+            &self.bounds.common,
             TokenStream::new(),
-        );
-        let borrowed = match self.receiver {
-            Receiver::Owned => TokenStream::new(),
-            Receiver::Borrowed { .. } => self.implement(
-                &self.params.target,
-                q! { #krate::Load<#target> for #subject },
-                common,
-                TokenStream::new(),
-            ),
-        };
-        q! { #owned #borrowed }
+        )
     }
 }
 

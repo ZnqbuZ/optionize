@@ -872,6 +872,8 @@
 //!   `TryPatch<Child>`, and, for the parent's `Patch`, `Patch<Child>`.
 //! - `default` callbacks keep the signature `fn(&Object) -> Value`, taking the owned
 //!   struct, not a reference to the reference.
+//! - The subject implements `Load<&Object>`. If you implement [`TryPatch`] for the owned
+//!   object yourself, add `impl Load<Object> for Subject {}` to load it by value.
 //!
 //! ```compile_fail,E0277
 //! use optionize::optionized;
