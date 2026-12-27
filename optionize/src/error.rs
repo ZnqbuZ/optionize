@@ -1,6 +1,7 @@
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
+use core::error::Error as _;
 use core::fmt::{self, Display};
 use core::ops::{Deref, DerefMut};
 
@@ -39,6 +40,7 @@ impl Display for TypeInfo {
     }
 }
 
+/// Why a field could not be upgraded or patched.
 #[derive(Debug)]
 pub enum Error {
     Missing {
@@ -82,8 +84,13 @@ impl Error {
 
     fn format(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "\n    - {}: {}", self.description(), self.field())?;
-        if let Self::Nested { source, .. } | Self::Convert { source, .. } = self {
-            write!(f, "\n      - {}", source)?;
+        // The cause is the last source; nested objects add one level each.
+        let mut source = self.source();
+        let mut indent = 6;
+        while let Some(error) = source {
+            write!(f, "\n{:indent$}- {error}", "")?;
+            source = error.source();
+            indent += 2;
         }
         Ok(())
     }
@@ -281,7 +288,7 @@ mod tests {
             error.to_string(),
             "Failed to convert field in `ConfigOptional` -> `Config`: `addr`"
         );
-        assert!(core::error::Error::source(&error).is_some());
+        assert!(error.source().is_some());
         let errors = ErrorCollection::from(vec![error]);
         assert_eq!(
             errors.to_string(),
@@ -290,6 +297,47 @@ mod tests {
                 "  `ConfigOptional` -> `Config`\n",
                 "    - Failed to convert field: `addr`\n",
                 "      - Missing required field in `ConfigOptional` -> `Config`: `inner`",
+            )
+        );
+    }
+
+    #[test]
+    fn error_collection_display_prints_every_source_down_to_the_cause() {
+        fn nested(subject: &'static str, object: &'static str, source: Error) -> Error {
+            Error::Nested {
+                ty: TypeInfo { subject, object },
+                field: FieldInfo::Identical("child"),
+                source: Box::new(source),
+            }
+        }
+        let convert = Error::Convert {
+            ty: TypeInfo {
+                subject: "Leaf",
+                object: "LeafOptional",
+            },
+            field: FieldInfo::Identical("port"),
+            source: Box::new("http".parse::<u16>().unwrap_err()),
+        };
+        let deep = |error| {
+            nested(
+                "Root",
+                "RootOptional",
+                nested("Node", "NodeOptional", error),
+            )
+        };
+        let errors = ErrorCollection::from(vec![deep(missing("host")), deep(convert)]);
+        assert_eq!(
+            errors.to_string(),
+            concat!(
+                "Failed with 2 error(s):\n",
+                "  `RootOptional` -> `Root`\n",
+                "    - Nested field failed: `child`\n",
+                "      - Nested field failed in `NodeOptional` -> `Node`: `child`\n",
+                "        - Missing required field in `ConfigOptional` -> `Config`: `host`\n",
+                "    - Nested field failed: `child`\n",
+                "      - Nested field failed in `NodeOptional` -> `Node`: `child`\n",
+                "        - Failed to convert field in `LeafOptional` -> `Leaf`: `port`\n",
+                "          - invalid digit found in string",
             )
         );
     }
@@ -373,6 +421,7 @@ mod tests {
         errors.push(missing("second"));
         AsMut::<[Error]>::as_mut(&mut errors).reverse();
         assert_eq!(AsRef::<Vec<Error>>::as_ref(&errors).len(), 2);
+        assert!(errors.source().is_none());
         let errors = Vec::<Error>::from(errors);
         assert_eq!(errors[0].field().to_string(), "`second`");
     }
