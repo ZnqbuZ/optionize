@@ -53,6 +53,15 @@ pub struct Config<'a, Data: Default> {
 #[derive(Debug, PartialEq)]
 pub struct Pair(pub u32, pub String);
 
+// The macro is written in Rust 2024, where `gen` is a keyword.
+#[optionized]
+#[derive(Debug, PartialEq)]
+pub struct Snapshot {
+    pub gen: u32,
+    #[optionize(name = "r#try", as = u64, with(from = |gen| gen as u32, into = u64::from))]
+    pub r#async: u32,
+}
+
 #[optionized]
 #[optionize(default, partial(upgradable))]
 #[derive(Debug, PartialEq)]

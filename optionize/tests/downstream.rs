@@ -6,7 +6,7 @@ use optionize::{Downgrade, Load, Merge, Retain, Upgrade};
 use optionize_test_downstream::external::{Peer, WirePatch};
 use optionize_test_downstream::{
     Config, ConfigOptional, Endpoint, EndpointOptional, Interval, IntervalOptional, Limits,
-    LimitsOptional, Pair, PairOptional, PeerPatch, Seconds, Wire,
+    LimitsOptional, Pair, PairOptional, PeerPatch, Seconds, Snapshot, SnapshotOptional, Wire,
 };
 
 fn endpoint(port: u16) -> Endpoint {
@@ -91,6 +91,28 @@ fn conversion_functions_run_in_both_directions() {
     assert_eq!(patch, IntervalOptional { every: Some(2) });
     let interval: Interval = patch.upgrade().unwrap();
     assert_eq!(interval.every.as_secs(), 2);
+}
+
+#[test]
+fn fields_may_have_names_that_are_keywords_in_a_later_edition() {
+    let mut snapshot = Snapshot {
+        r#gen: 1,
+        r#async: 2,
+    };
+    snapshot.load(SnapshotOptional {
+        r#gen: Some(3),
+        r#try: None,
+    });
+    let mut patch = snapshot.downgrade();
+    assert_eq!(
+        patch,
+        SnapshotOptional {
+            r#gen: Some(3),
+            r#try: Some(2),
+        }
+    );
+    patch.r#gen = None;
+    assert_eq!(patch.upgrade().unwrap_err()[0].field().to_string(), "`gen`");
 }
 
 #[test]

@@ -131,8 +131,15 @@ struct Reexported {
     value: u32,
 }
 
+#[reexport::optionized(crate = "reexport")]
+struct Quoted {
+    value: u32,
+}
+
 #[test]
 fn cfg_preparation_preserves_explicit_crate_paths() {
     let subject = ReexportedOptional { value: Some(12) }.upgrade().unwrap();
     assert_eq!(subject.value, 12);
+    let subject = QuotedOptional { value: Some(13) }.upgrade().unwrap();
+    assert_eq!(subject.value, 13);
 }

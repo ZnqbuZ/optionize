@@ -34,6 +34,18 @@ struct Holder {
     legacy: Legacy,
 }
 
+// So does a field on its own, which leaves the lint in place for the others.
+#[optionized]
+#[derive(Debug, Default, PartialEq)]
+struct Mixed {
+    #[expect(deprecated)]
+    legacy: Legacy,
+    #[allow(deprecated)]
+    #[optionize(as = bool, with(from = |_| Legacy, into = |_| true))]
+    converted: Legacy,
+    value: u32,
+}
+
 // Nothing here is deprecated, so the generated code needs no `allow(deprecated)`,
 // which `forbid` would reject.
 #[forbid(deprecated)]
@@ -72,6 +84,9 @@ fn generated_operations_follow_deprecations_on_the_object_and_allowed_types() {
     assert!(!object.retain(&Holder::default()));
     object.merge(Holder::default().downgrade());
     assert_eq!(object.upgrade().unwrap(), Holder::default());
+    let object = Mixed::default().downgrade();
+    assert_eq!(object.converted, Some(true));
+    assert_eq!(object.upgrade().unwrap(), Mixed::default());
 }
 
 #[test]

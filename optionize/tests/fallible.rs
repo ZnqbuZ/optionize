@@ -289,6 +289,32 @@ fn a_fallible_nest_applies_every_level_on_success() {
 }
 
 #[test]
+fn every_kind_of_error_can_be_matched_without_a_wildcard() {
+    fn kind(error: &Error) -> &'static str {
+        match error {
+            Error::Missing { .. } => "missing",
+            Error::Nested { .. } => "nested",
+            Error::Convert { .. } => "convert",
+        }
+    }
+
+    let child = |port: Option<&str>| ChildOptional {
+        label: Some("child".into()),
+        port: port.map(Into::into),
+    };
+    let missing = child(None).upgrade().unwrap_err();
+    let convert = child(Some("http")).upgrade().unwrap_err();
+    let nested = ParentOptional {
+        name: Some("parent".into()),
+        child: Some(child(None)),
+    }
+    .upgrade()
+    .unwrap_err();
+    let kinds = [missing, convert, nested].map(|errors| kind(&errors[0]));
+    assert_eq!(kinds, ["missing", "convert", "nested"]);
+}
+
+#[test]
 fn upgrading_a_fallible_nest_reports_the_child_failure() {
     let errors = ParentOptional {
         name: Some("parent".into()),

@@ -40,6 +40,7 @@ CASES = {
     "try_from_reverse": ("`try_from` would make downgrading fallible", "try_from"),
     "object_mutable": ("a borrowed object cannot be mutable", "mut"),
     "borrowed_load": ("mismatched types", "raw"),
+    "as_missing_from": ("the trait bound `Seconds: From<Timeout>` is not satisfied", "[optionize(as = Seconds)]"),
 }
 
 
@@ -76,8 +77,11 @@ def main():
             )
             diagnostics = [json.loads(line) for line in result.stderr.splitlines() if line.startswith("{")]
             errors = [item for item in diagnostics if item.get("level") == "error" and item.get("spans")]
-            assert result.returncode and len(errors) == 1, result.stderr
-            assert message in errors[0]["message"], result.stderr
+            assert result.returncode and errors, result.stderr
+            # Several places may have the same error, but none that follows from it.
+            for error in errors:
+                texts = [error["message"], *(child["message"] for child in error["children"])]
+                assert any(message in text for text in texts), result.stderr
             spans = [span for span in errors[0]["spans"] if span["is_primary"]]
             assert len(spans) == 1, result.stderr
             span = spans[0]
