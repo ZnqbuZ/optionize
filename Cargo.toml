@@ -17,4 +17,5 @@ keywords = ["builder", "config", "partial", "macro", "derive"]
 categories = ["config", "rust-patterns"]
 
 [workspace.dependencies]
-optionize-macros = { version = "0.7.1", path = "optionize-macros" }
+# Exact, because the generated code uses private items of the runtime crate.
+optionize-macros = { version = "=0.7.1", path = "optionize-macros" }
