@@ -40,7 +40,7 @@ Operations move values without requiring `Clone`. The runtime crate supports
 
 ## Quick start
 
-Works on stable Rust, from both edition 2021 and edition 2024 crates.
+Works on stable Rust 1.88 or later, from both edition 2021 and edition 2024 crates.
 
 ```toml
 [dependencies]

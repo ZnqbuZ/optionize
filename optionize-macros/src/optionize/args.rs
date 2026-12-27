@@ -7,7 +7,7 @@ use std::ops::Deref;
 use syn::parse::{Parse, ParseStream};
 use syn::spanned::Spanned;
 use syn::{
-    Expr, ExprClosure, ExprPath, Lifetime, Lit, LitStr, Meta, Path, Token, Type, TypePath,
+    Expr, ExprClosure, ExprLit, ExprPath, Lifetime, Lit, LitStr, Meta, Path, Token, Type, TypePath,
     parse_quote, parse2,
 };
 
@@ -126,7 +126,10 @@ pub(super) enum TypeArg<Parsed = TypePath> {
 impl<Parsed: Parse> FromMeta for TypeArg<Parsed> {
     fn from_expr(expr: &Expr) -> Result<Self> {
         match expr {
-            Expr::Lit(lit) if let Lit::Str(value) = &lit.lit => Ok(Self::Str(value.clone())),
+            Expr::Lit(ExprLit {
+                lit: Lit::Str(value),
+                ..
+            }) => Ok(Self::Str(value.clone())),
             Expr::Group(group) => Self::from_expr(&group.expr),
             // Attribute values parse as expressions; read their tokens again
             // with the grammar this argument expects.
@@ -244,7 +247,10 @@ impl FromMeta for FunctionArg {
     fn from_expr(expr: &Expr) -> Result<Self> {
         match expr {
             // The contents of a string must satisfy the same grammar.
-            Expr::Lit(lit) if let Lit::Str(value) = &lit.lit => Ok(value.parse()?),
+            Expr::Lit(ExprLit {
+                lit: Lit::Str(value),
+                ..
+            }) => Ok(value.parse()?),
             // Invisible groups appear when the attribute is forwarded through
             // a `macro_rules!` fragment.
             Expr::Group(group) => Self::from_expr(&group.expr),
