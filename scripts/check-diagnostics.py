@@ -49,15 +49,18 @@ def main():
     )
     if build.returncode:
         raise RuntimeError(build.stderr + build.stdout)
-    artifacts = [json.loads(line) for line in build.stdout.splitlines() if line.startswith("{")]
-    library = next(
-        Path(filename)
-        for artifact in artifacts
-        if artifact.get("reason") == "compiler-artifact"
-        and artifact["target"]["name"] == "optionize"
-        for filename in artifact["filenames"]
-        if filename.endswith(".rlib")
-    )
+    messages = [json.loads(line) for line in build.stdout.splitlines() if line.startswith("{")]
+    artifacts = [
+        (message["target"]["name"], Path(filename))
+        for message in messages
+        if message.get("reason") == "compiler-artifact"
+        for filename in message["filenames"]
+    ]
+    library = next(path for name, path in artifacts if name == "optionize" and path.suffix == ".rlib")
+    # Where Cargo leaves the dependencies depends on its version, so search every
+    # directory it reports.
+    directories = sorted({str(path.parent) for _, path in artifacts})
+    search = [argument for path in directories for argument in ("-L", f"dependency={path}")]
     with tempfile.TemporaryDirectory(prefix="optionize-diagnostics-") as output:
         for name, (message, highlighted) in CASES.items():
             source = ROOT / "optionize" / "tests" / "ui" / f"{name}.rs"
@@ -66,7 +69,7 @@ def main():
                     "rustc", "--edition=2024", "--crate-type=lib",
                     "--emit=metadata", "--out-dir", output, "--error-format=json",
                     "--extern", f"patches={library}",
-                    "-L", f"dependency={library.parent / 'deps'}", str(source),
+                    *search, str(source),
                 ],
                 capture_output=True, text=True,
             )
