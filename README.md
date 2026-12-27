@@ -8,7 +8,7 @@
 [![no_std](https://img.shields.io/badge/no__std-compatible-blue.svg)](#why-optionize)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
-[API documentation](https://docs.rs/optionize) · [Detailed guide](https://github.com/ZnqbuZ/optionize/blob/HEAD/docs/guide.md)
+[API documentation](https://docs.rs/optionize)
 
 Add `#[optionized]` to a struct to generate its partial counterpart and the code
 to apply updates, merge inputs, remove redundant changes, and build complete
@@ -94,10 +94,10 @@ rename it to `ConfigPatch` with `#[optionize(name = "{}Patch")]`.
 | Check completeness | `patch.validate()` | Borrow the patch and collect missing fields and nested failures. |
 | Build a complete value | `patch.upgrade()` | Consume the patch and return a value or structured errors. |
 
-Import `Load` for `load` and `try_load`, `Downgrade` for `downgrade`, `Optionize`
-for `optionize`, and `Merge` for `merge`; `Patch` for the patch-side `patch(&mut config)` method
-and `TryPatch` for `try_patch(&mut config)`; `Upgrade` for `validate` and
-`upgrade`; and `Retain` for `retain`.
+Import the traits of the methods that you call: `Load` for `load` and `try_load`,
+`Downgrade` for `downgrade`, `Optionize` for `optionize`, `Merge` for `merge`, `Retain` for `retain`,
+and `Upgrade` for `validate` and `upgrade`. `Patch` and `TryPatch` provide
+`patch(&mut config)` and `try_patch(&mut config)` on the patch.
 
 `retain` requires comparison support for the fields it compares; these bounds
 do not restrict patching, merging, or upgrading.
@@ -236,9 +236,8 @@ retain its changes against the current one.
   data available for a retry, and the subject may borrow from it.
 - **Struct shapes:** named, tuple, and unit structs, including generics and lifetimes.
 
-See the [detailed guide](https://github.com/ZnqbuZ/optionize/blob/HEAD/docs/guide.md)
-for attribute syntax, external mappings, trait details, and migration notes.
-The [API documentation](https://docs.rs/optionize) includes runnable examples.
+The [API documentation](https://docs.rs/optionize) describes every attribute and trait,
+with runnable examples.
 
 ## Behavior to know
 
@@ -260,7 +259,7 @@ cargo test --workspace
 ```
 
 For compiler diagnostics and source-range checks, run
-`python3 scripts/check-diagnostics.py`.
+`python3 scripts/check-diagnostics.py`, which respects `CARGO_TARGET_DIR`.
 
 Bug reports and usage examples are welcome in
 [GitHub issues](https://github.com/ZnqbuZ/optionize/issues). Please include a small
