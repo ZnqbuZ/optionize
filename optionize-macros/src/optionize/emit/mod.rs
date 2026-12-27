@@ -176,33 +176,26 @@ impl Mapping {
     }
 
     /// `lets`, which record the failures of the fields into `errors`; then the
-    /// return of those failures, if any; then the fallible locals unwrapped.
+    /// fallible locals unwrapped, or the return of those failures.
     fn collect(&self, lets: impl Iterator<Item = TokenStream>) -> TokenStream {
         let krate = &self.krate;
-        let unwrap = self
+        let fallible = self
             .fields
             .iter()
             .filter(|field| field.fallible())
-            .map(|field| {
-                let local = &field.local;
-                span!(field.span);
-                q! {
-                    let #local = match #local {
-                        Option::Some(value) => value,
-                        Option::None => unreachable!("a failed field was reported"),
-                    };
-                }
-            });
+            .map(|field| &field.local)
+            .collect::<Vec<_>>();
         span!(self.span);
+        if fallible.is_empty() {
+            return q! { #(#lets)* };
+        }
         q! {
             // Every field runs before returning, to report all failures.
-            #[allow(unused_mut)]
             let mut errors = #krate::ErrorCollection::default();
             #(#lets)*
-            if !errors.is_empty() {
+            let (#(Option::Some(#fallible),)*) = (#(#fallible,)*) else {
                 return ::core::result::Result::Err(errors);
-            }
-            #(#unwrap)*
+            };
         }
     }
 

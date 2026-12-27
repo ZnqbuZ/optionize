@@ -1,4 +1,4 @@
-use optionize::{Error, Merge, Optionize, Patch, Schema, TryPatch, Upgrade, optionized};
+use optionize::{Error, Load, Merge, Optionize, Patch, Schema, TryPatch, Upgrade, optionized};
 
 struct Object<'o>(&'o str);
 
@@ -16,7 +16,7 @@ impl IntoIterator for Errors<'_> {
 
 impl<'s> Optionize<&'s str> for Object<'s> {
     fn optionize(subject: &'s str) -> Self {
-        Self(subject)
+        Object(subject)
     }
 }
 
@@ -144,6 +144,74 @@ fn nested_upgrade_failures_are_errors_not_panics() {
         .collect::<Vec<_>>();
     assert_eq!(fields, ["`wrapped`", "`flattened`"]);
     assert!(errors.to_string().starts_with("Failed with 2 error(s):"));
+}
+
+/// Fails to patch and to upgrade without reporting any error.
+struct Silent;
+
+impl Optionize<()> for Silent {
+    fn optionize((): ()) -> Self {
+        Self
+    }
+}
+
+impl Merge<()> for Silent {
+    fn merge(&mut self, _: Self) {}
+}
+
+impl Schema<()> for Silent {
+    type View<'v> = ();
+
+    fn view<'s>(&'s self)
+    where
+        (): 's,
+    {
+    }
+}
+
+impl TryPatch<()> for Silent {
+    type Staged = ();
+    type PatchErrors = Vec<std::io::Error>;
+
+    fn stage(self) -> Result<(), Self::PatchErrors> {
+        Err(Vec::new())
+    }
+
+    fn apply((): (), (): &mut ()) {}
+}
+
+impl Upgrade<()> for Silent {
+    type UpgradeErrors = Vec<std::io::Error>;
+
+    fn validate(&self) -> Result<(), Self::UpgradeErrors> {
+        Ok(())
+    }
+
+    fn upgrade(self) -> Result<(), Self::UpgradeErrors> {
+        Err(Vec::new())
+    }
+}
+
+#[test]
+fn nested_failures_without_errors_still_fail_the_parent() {
+    #[optionized]
+    struct Quiet {
+        label: String,
+        #[optionize(nest = Silent)]
+        child: (),
+    }
+
+    let patch = || QuietOptional {
+        label: Some(String::from("new")),
+        child: Some(Silent),
+    };
+    let mut subject = Quiet {
+        label: String::from("old"),
+        child: (),
+    };
+    assert!(subject.try_load(patch()).unwrap_err().is_empty());
+    assert_eq!(subject.label, "old");
+    assert!(patch().upgrade().err().unwrap().is_empty());
 }
 
 #[test]
