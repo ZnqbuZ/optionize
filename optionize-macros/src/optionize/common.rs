@@ -12,10 +12,10 @@ use proc_macro2::TokenStream;
 use quote::{ToTokens, format_ident, quote};
 use std::slice;
 use syn::ext::IdentExt;
-use syn::parse::Parse;
+use syn::parse::{Parse, ParseStream};
 use syn::{
-    Attribute, Error, Expr, Member, Meta, MetaList, Path, Result, WherePredicate, parse_quote,
-    parse2,
+    Attribute, Error, Expr, Member, Meta, MetaList, Path, Result, Token, WherePredicate,
+    parse_quote, parse2,
 };
 
 use super::NAME;
@@ -124,21 +124,40 @@ pub fn reread<Parsed: Parse>(expr: &Expr) -> darling::Result<Parsed> {
     }
 }
 
-/// Code for an option, together with the bounds that this code needs.
+/// Code that the user writes in an option, together with the bounds that this code needs, as in
+/// `where T: Display |value| value.to_string()`. The bounds are optional.
 #[derive(Debug)]
 pub struct Bounded<Code> {
     pub bounds: Vec<WherePredicate>,
     pub code: Code,
 }
 
-/// Accepts `key = code` and `key(code)`.
+impl<Code: Parse> Parse for Bounded<Code> {
+    fn parse(input: ParseStream<'_>) -> Result<Self> {
+        let mut bounds = Vec::new();
+        if input.parse::<Option<Token![where]>>()?.is_some() {
+            // There is no token between the bounds and the code. So read bounds for as long as
+            // the input can be parsed as one. What follows is the code.
+            while input.fork().parse::<WherePredicate>().is_ok() {
+                bounds.push(input.parse()?);
+                if input.parse::<Option<Token![,]>>()?.is_none() {
+                    break;
+                }
+            }
+        }
+        let code = input.parse()?;
+        // The code may end in a comma, which is usual if it is on a line of its own.
+        input.parse::<Option<Token![,]>>()?;
+        Ok(Self { bounds, code })
+    }
+}
+
+/// Accepts `key = code` and `key(code)`. Only the second form can have bounds, as in
+/// `key(where T: Trait code)`.
 impl<Code: Parse + From<Expr>> FromMeta for Bounded<Code> {
     fn from_meta(meta: &Meta) -> darling::Result<Self> {
         match meta {
-            Meta::List(list) => Ok(Self {
-                bounds: Vec::new(),
-                code: list.parse_args()?,
-            }),
+            Meta::List(list) => Ok(list.parse_args()?),
             Meta::NameValue(value) => Ok(Self {
                 bounds: Vec::new(),
                 code: value.value.clone().into(),

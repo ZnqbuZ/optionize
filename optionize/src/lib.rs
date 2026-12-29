@@ -223,6 +223,30 @@
 //! assert_eq!(config.retries, 3); // The field's own default wins.
 //! ```
 //!
+//! If a function needs bounds that the struct does not have, write them in a `where` clause in
+//! front of the function, inside the parentheses. Only upgrading then requires these bounds,
+//! just as only upgrading requires `Default` for a bare `default`:
+//!
+//! ```rust
+//! use optionize::{optionized, Upgrade};
+//!
+//! trait Limit {
+//!     const MAX: Self;
+//! }
+//!
+//! impl Limit for u8 {
+//!     const MAX: Self = 100;
+//! }
+//!
+//! #[optionized]
+//! struct Config<Value> {
+//!     #[optionize(default(where Value: Limit |_| Value::MAX))]
+//!     limit: Value,
+//! }
+//!
+//! assert_eq!(ConfigOptional::<u8> { limit: None }.upgrade().unwrap().limit, 100);
+//! ```
+//!
 //! `default` cannot be combined with `flatten`, because flattened fields are
 //! always supplied, nor with `partial`, because only upgrading fills missing
 //! fields. Standard defaults add `FieldType: Default`, or
@@ -628,7 +652,10 @@
 //! any expression that coerces to such a `fn`, so mapping a foreign type to another
 //! foreign type needs no wrapper; an omitted direction still uses `From`. Under
 //! `subject = ...`, the annotated field belongs to the object, so `from` serves
-//! downgrading and `into` serves patching and upgrading.
+//! downgrading and `into` serves patching and upgrading. Like the function of a
+//! [default](#upgrade-defaults), each can have a `where` clause, as in
+//! `with(into(where Value: Display |value| value.to_string()))`, which only restricts the
+//! operations that call it.
 //!
 //! The object's type may be any type, such as a tuple or an array. Attribute values
 //! are parsed as expressions, so generic arguments use `::<...>`, and a type that is
@@ -1347,6 +1374,11 @@ extern crate self as optionize;
 /// `#[optionize(name = "...", attrs(...), partial, marked, default)]`,
 /// optionally selecting either `object = ...` or `subject = ...`.
 /// Use `#[optionized(crate = path)]` to override automatic crate-path detection.
+///
+/// Every function in an option, here and on fields, can have a `where` clause in front of it,
+/// as in `default(where Value: Trait function)` or `with(from(where Value: Trait function))`.
+/// Only the operations that call the function then require the bounds of the clause.
+/// Both the clause and the function may end in a comma.
 ///
 /// - `name`: Overrides the generated struct's name. Use `{}` as a placeholder for the original struct name.
 ///   A leading `&`, as in `"&{}Raw"`, makes the object borrowed: `TryPatch`, `Patch`, and `Upgrade`

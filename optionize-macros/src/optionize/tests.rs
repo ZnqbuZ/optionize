@@ -247,6 +247,36 @@ fn conversion_functions_require_as_and_a_direction() {
 }
 
 #[test]
+fn functions_follow_their_clause() {
+    for (option, expected) in [
+        (quote!(from), "Unexpected meta-item format `word`"),
+        (
+            quote!(from()),
+            "unexpected end of input, expected an expression",
+        ),
+        (
+            quote!(from(where Value: Clone)),
+            "unexpected end of input, expected an expression",
+        ),
+        (
+            quote!(from(where Value: Clone, |raw| raw, |raw| raw)),
+            "unexpected token",
+        ),
+    ] {
+        let errors = errors(quote! {
+            struct Config<Value> {
+                #[optionize(as = u8, with(#option))]
+                value: Value,
+            }
+        });
+        assert!(
+            errors.len() == 1 && errors[0].contains(expected),
+            "{errors:?}"
+        );
+    }
+}
+
+#[test]
 fn converted_fields_reject_nesting() {
     let messages = errors(quote! {
         struct Config {
