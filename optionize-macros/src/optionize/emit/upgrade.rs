@@ -1,7 +1,7 @@
 use proc_macro2::TokenStream;
 
 use crate::optionize::common::{pqs, qs};
-use crate::optionize::mapping::{DefaultValue, Mapping, Types, Value};
+use crate::optionize::mapping::{DefaultValue, FieldIr, Mapping, Types, Value};
 use crate::optionize::utils::{call, span};
 
 impl Mapping {
@@ -13,13 +13,8 @@ impl Mapping {
         // The code of `validate` for each field. It adds an error if the field is missing and
         // has no default, and it validates a nested object.
         let validate = self.managed().map(|field| {
-            let (wrapped, Nest) = (field.managed.wrapped, field.managed.nest());
-            if (!wrapped || field.default.is_some()) && Nest.is_none() {
-                return TokenStream::new();
-            }
             span!(field.span);
-            let (local, member) = (&field.local, &field.member.object);
-            let validate = Nest.map(|Nest| {
+            let present = field.managed.nest().map(|Nest| {
                 let Type = &field.Type;
                 let validate = field.traits.function(
                     self.ownership.apply_to_type(Nest),
@@ -28,41 +23,43 @@ impl Mapping {
                 );
                 // `validate` takes a reference to the object. If the object is borrowed, it is
                 // a reference itself, so `validate` takes a reference to a reference.
-                let value = self.ownership.apply_to_value(
-                    field.span,
-                    if wrapped {
-                        q! { #local }
-                    } else {
-                        q! { &self.#member }
-                    },
-                );
+                let borrow = self.ownership.borrow(field.span);
                 let report = field.report(q! { error });
                 q! {
-                    if let ::core::result::Result::Err(error) = #validate(#value) {
+                    if let ::core::result::Result::Err(error) = #validate(#borrow value) {
                         failed = true;
                         #report
                     }
                 }
             });
-            if !wrapped {
-                return q! { #validate };
-            }
-            let missing = field.default.is_none().then(|| {
+            let absent = field.default.is_none().then(|| {
                 let error = field.error(q! { Missing });
                 q! {
-                    else {
-                        failed = true;
-                        errors.push(#error);
-                    }
+                    failed = true;
+                    errors.push(#error);
                 }
             });
+            let value = field.get(q! { & }, q! { self });
             q! {
-                if let Option::Some(#local) = &self.#member {
-                    #validate
+                match #value {
+                    Option::Some(value) => { #present }
+                    Option::None => { #absent }
                 }
-                #missing
             }
         });
+        // An expression that is true if the object has no value for the field. It never has one
+        // for a skipped field.
+        let missing = |field: &FieldIr| {
+            let value = self.view(field).map(|field| {
+                span!(field.span);
+                field.get(q! { & }, q! { self })
+            });
+            span!(field.span);
+            match value {
+                Some(value) => q! { ::core::matches!(#value, Option::None) },
+                None => q! { true },
+            }
+        };
         // The code of `upgrade` for the option `default` of the struct. If a field is missing
         // that has no default of its own, it calls the function once, and takes the values of
         // all such fields from the subject that the function returns.
@@ -70,52 +67,32 @@ impl Mapping {
         let fallback = self.default.as_ref().map(|default| {
             let (span, function) = (default.span(), &default.code);
             span!(span);
-            let Signature = {
+            let value = {
                 let Types {
                     Subject, Object, ..
                 } = &self.types;
-                q! { fn(&#Object) -> #Subject }
+                call(
+                    span,
+                    &[],
+                    function,
+                    q! { fn(&#Object) -> #Subject },
+                    self.ownership.self_ref(span),
+                )
             };
             let fields = self
                 .fields
                 .iter()
                 .filter(|field| matches!(field.default, Some(DefaultValue::Struct)))
                 .collect::<Vec<_>>();
-            if fields.is_empty() {
-                // No field needs the function. Mention it anyway, so that the compiler reports
-                // errors in it.
-                return q! { let _: #Signature = #function; };
-            }
-            let skipped = fields
-                .iter()
-                .filter(|field| field.managed.is_none())
-                .map(|field| &field.local)
-                .collect::<Vec<_>>();
-            let missing = if skipped.is_empty() {
-                let members = fields.iter().map(|field| &field.member.object);
-                q! { #(self.#members.is_none())||* }
-            } else {
-                // A skipped field is always missing.
-                q! { true }
-            };
-            let value = call(
-                span,
-                &[],
-                function,
-                Signature,
-                self.ownership.self_ref(span),
-            );
+            let missing = fields.iter().map(|field| missing(field));
             let members = fields.iter().map(|field| &field.member.subject);
             let locals = fields.iter().map(|field| &field.local).collect::<Vec<_>>();
             let nones = fields.iter().map(|_| q! { Option::None });
             q! {
-                let (#(#locals,)*) = if #missing {
-                    let #_Subject::Type { #(#members: #locals,)* .. } = #value;
-                    (#(Option::Some(#locals),)*)
-                } else {
-                    (#(#nones,)*)
+                let (#(#locals,)*) = match (false #(|| #missing)*).then(|| #value) {
+                    Option::Some(#_Subject::Type { #(#members: #locals,)* .. }) => (#(Option::Some(#locals),)*),
+                    Option::None => (#(#nones,)*),
                 };
-                #(let #skipped = #skipped.expect("missing field default was prepared");)*
             }
         });
         // The code of `upgrade` for the fields with a default of their own. It runs before any
@@ -132,49 +109,31 @@ impl Mapping {
                 q! { fn(&#Object) -> #Type },
                 self.ownership.self_ref(field.span),
             );
-            let value = match field.managed {
-                Some(_) => {
-                    let member = &field.member.object;
-                    q! { self.#member.is_none().then(|| #value) }
-                }
-                // A skipped field is always missing.
-                None => value,
-            };
-            let local = &field.local;
-            Some(q! { let #local = #value; })
+            let (local, missing) = (&field.local, missing(field));
+            Some(q! { let #local = (#missing).then(|| #value); })
         });
-        // The code of `upgrade` that computes the value of each field in the subject.
-        let upgrade = self.collect_errors(self.managed().map(|field| {
+        // The code of `upgrade` that computes the value of each field in the subject. If the
+        // object has no value, it is the default, which the code above has already stored in a
+        // variable with the same name.
+        let upgrade = self.managed().map(|field| {
             span!(field.span);
             let local = &field.local;
-            let value = field.map(
-                |value| {
-                    field.upgrade(value, |Nest, value| {
-                        let Type = &field.Type;
-                        let upgrade =
-                            field
-                                .traits
-                                .function(Nest, pq! { #krate::Upgrade<#Type> }, "upgrade");
-                        q! { #upgrade(#value) }
-                    })
+            let value = field.upgrade(
+                |Nest, value| {
+                    let Type = &field.Type;
+                    let upgrade =
+                        field
+                            .traits
+                            .function(Nest, pq! { #krate::Upgrade<#Type> }, "upgrade");
+                    q! { #upgrade(#value) }
                 },
                 match field.default {
-                    Some(_) => {
-                        // The code above has already computed the default, and stored it in a
-                        // variable with the same name.
-                        let default = q! { #local.expect("missing field default was prepared") };
-                        // If the field can fail, `collect_errors` expects an `Option`.
-                        if field.managed.is_fallible() {
-                            q! { Option::Some(#default) }
-                        } else {
-                            default
-                        }
-                    }
-                    None => q! { unreachable!("validated field is missing") },
+                    Some(_) => q! { #local },
+                    None => q! { Option::None },
                 },
             );
             q! { let #local = #value; }
-        }));
+        });
 
         span!(self.span);
         let Types {
@@ -199,6 +158,11 @@ impl Mapping {
                     let (member, local) = (&field.member.subject, &field.local);
                     qs! { field.span => #member: #local, }
                 });
+                let locals = self
+                    .fields
+                    .iter()
+                    .map(|field| &field.local)
+                    .collect::<Vec<_>>();
                 q! {
                     type UpgradeErrors = #krate::ErrorCollection;
                     #[inline]
@@ -217,7 +181,12 @@ impl Mapping {
                         <Self as #krate::Upgrade<#Subject>>::validate(&self)?;
                         #fallback
                         #(#defaults)*
-                        #upgrade
+                        let mut failed = false;
+                        let mut errors = #krate::ErrorCollection::default();
+                        #(#upgrade)*
+                        let (#(Option::Some(#locals),)*) = (#(#locals,)*) else {
+                            return ::core::result::Result::Err(errors);
+                        };
                         ::core::result::Result::Ok(#_Subject::Type { #(#fields)* })
                     }
                 }
@@ -255,12 +224,8 @@ impl Mapping {
                     }
                 }
             };
-            let member = &field.member.object;
-            if field.managed.wrapped {
-                q! { #member: Option::Some(#value), }
-            } else {
-                q! { #member: #value, }
-            }
+            let (member, value) = (&field.member.object, field.wrap(value));
+            q! { #member: #value, }
         });
 
         span!(self.span);

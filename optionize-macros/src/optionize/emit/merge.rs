@@ -12,46 +12,55 @@ impl Mapping {
         // an update.
         let empty = self.managed().map(|field| {
             span!(field.span);
-            let (Type, member) = (&field.Type, &field.member.object);
             let empty = match field.managed.nest() {
-                Some(Nest) => field
-                    .traits
-                    .function(Nest, pq! { #krate::Merge<#Type> }, "is_empty"),
-                None => q! { |_| false },
+                Some(Nest) => {
+                    let Type = &field.Type;
+                    let is_empty =
+                        field
+                            .traits
+                            .function(Nest, pq! { #krate::Merge<#Type> }, "is_empty");
+                    q! { #is_empty(value) }
+                }
+                None => q! { false },
             };
-            if field.managed.wrapped {
-                q! { self.#member.as_ref().is_none_or(#empty) }
-            } else {
-                q! { (#empty)(&self.#member) }
+            let value = field.get(q! { & }, q! { self });
+            q! {
+                match #value {
+                    Option::Some(value) => #empty,
+                    Option::None => true,
+                }
             }
         });
         let fields = self.managed().map(|field| {
             span!(field.span);
-            let (Type, member) = (&field.Type, &field.member.object);
-            let merge = field.managed.nest().map(|Nest| {
-                field
-                    .traits
-                    .function(Nest, pq! { #krate::Merge<#Type> }, "merge")
-            });
-            match (field.managed.wrapped, merge) {
-                (true, Some(merge)) => q! {
-                    match (&mut self.#member, other.#member) {
-                        (Option::Some(this), Option::Some(other)) => #merge(this, other),
-                        (Option::None, Option::Some(other)) => self.#member = Option::Some(other),
-                        _ => {}
+            let member = &field.member.object;
+            let replace = {
+                let value = field.wrap(q! { value });
+                q! { self.#member = #value }
+            };
+            // If both have an update for a nested object, merge them. Otherwise, the one from
+            // `other` replaces the one here.
+            let merge = match field.managed.nest() {
+                Some(Nest) => {
+                    let Type = &field.Type;
+                    let merge = field
+                        .traits
+                        .function(Nest, pq! { #krate::Merge<#Type> }, "merge");
+                    let this = field.get(q! { &mut }, q! { self });
+                    q! {
+                        match #this {
+                            Option::Some(this) => #merge(this, value),
+                            Option::None => #replace,
+                        }
                     }
-                },
-                (true, None) => q! {
-                    if Option::is_some(&other.#member) {
-                        self.#member = other.#member;
-                    }
-                },
-                (false, Some(merge)) => q! {
-                    #merge(&mut self.#member, other.#member);
-                },
-                (false, None) => q! {
-                    self.#member = other.#member;
-                },
+                }
+                None => replace,
+            };
+            let other = field.get(TokenStream::new(), q! { other });
+            q! {
+                if let Option::Some(value) = #other {
+                    #merge;
+                }
             }
         });
 

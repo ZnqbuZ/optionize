@@ -42,7 +42,7 @@ impl Mapping {
             let fields = self.managed().map(|field| {
                 span!(field.span);
                 // An expression that is true if `value`, the update in the patch, equals
-                // `baseline`, the value in the baseline. `None` if the two cannot be compared.
+                // `baseline`, the value in the baseline.
                 let same = {
                     let (Type, index) = (&field.Type, field.traits.index);
                     // Always call the copy of `PartialEq` here. If the field is a function
@@ -50,12 +50,12 @@ impl Mapping {
                     // `unpredictable_function_pointer_comparisons` in the user's crate.
                     let equal = q! { #krate::__private::field::PartialEq::<#index>::__optionize_eq(&*value, baseline) };
                     match &field.managed.value {
-                        Value::Plain => Some(equal),
+                        Value::Plain => equal,
                         Value::Nested(Nest) => {
                             let Baseline = baseline.pick(Type, Nest);
-                            Some(q! { !<#Nest as #krate::__private::field::Retain<#index, #Type, #Baseline>>::__optionize_retain(value, baseline) })
+                            q! { !<#Nest as #krate::__private::field::Retain<#index, #Type, #Baseline>>::__optionize_retain(value, baseline) }
                         }
-                        Value::Converted(_) => field.managed.comparison().map(|(conversion, eq)| match baseline {
+                        Value::Converted(_) => field.managed.comparison().map_or(q! { false }, |(conversion, eq)| match baseline {
                             Side::Object => equal,
                             Side::Subject => field.call(
                                 &eq.code,
@@ -79,34 +79,28 @@ impl Mapping {
                         }),
                     }
                 };
-                let member = &field.member.object;
-                let own = baseline.pick(&field.member.subject, member);
-                match (field.managed.wrapped, same) {
-                    (true, Some(same)) => {
-                        // The subject has a value for every field. The object only has one if
-                        // it has an update for the field.
-                        let baseline = baseline.pick(
-                            q! { Option::Some(&self.#own) },
-                            q! { self.#own.as_ref() },
-                        );
-                        q! {
-                            if let (Option::Some(value), Option::Some(baseline)) =
-                                (patch.#member.as_mut(), #baseline)
-                                && #same
-                            {
-                                patch.#member = Option::None;
-                            }
-                            remains |= patch.#member.is_some();
+                let value = field.get(q! { &mut }, q! { patch });
+                let known = {
+                    let member = &field.member.subject;
+                    baseline.pick(
+                        q! { Option::Some(&self.#member) },
+                        field.get(q! { & }, q! { self }),
+                    )
+                };
+                // A flattened field cannot be set to `None`, so the update stays in the patch
+                // even if the baseline already has the value.
+                let clear = field.managed.wrapped.then(|| {
+                    let member = &field.member.object;
+                    q! { patch.#member = Option::None; }
+                });
+                q! {
+                    if let Option::Some(value) = #value {
+                        if let Option::Some(baseline) = #known && #same {
+                            #clear
+                        } else {
+                            remains = true;
                         }
                     }
-                    (true, None) => q! { remains |= patch.#member.is_some(); },
-                    // A flattened field cannot be set to `None`, so the update stays in the
-                    // patch even if the baseline already has the value.
-                    (false, Some(same)) => q! {
-                        let (value, baseline) = (&mut patch.#member, &self.#own);
-                        remains |= !#same;
-                    },
-                    (false, None) => q! { remains = true; },
                 }
             });
 

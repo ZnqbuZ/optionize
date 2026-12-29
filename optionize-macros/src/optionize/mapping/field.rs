@@ -64,17 +64,6 @@ impl Managed {
         let conversion = self.conversion()?;
         Some((conversion, conversion.eq.as_ref()?))
     }
-
-    /// Returns whether the field can cause an error when an object is staged or upgraded. If
-    /// so, the generated code stores its value as an `Option` at first; see
-    /// `Mapping::collect_errors`.
-    ///
-    /// This is the case for a conversion that returns a `Result`. It is also assumed for every
-    /// nested object, since the macro cannot see whether the nested struct contains such a
-    /// conversion.
-    pub fn is_fallible(&self) -> bool {
-        self.nest().is_some() || self.conversion().is_some_and(|it| it.fallible)
-    }
 }
 
 /// The kind of value that the object stores, inside of the `Option` if it is wrapped in one.
@@ -391,8 +380,6 @@ impl FieldIr {
                             "`default` cannot be used with `partial`",
                         ));
                     }
-                    // The object always has a value for a flattened field.
-                    None if !wrapped => None,
                     None if context.has_default => Some(DefaultValue::Struct),
                     None if !skip => None,
                     // The object never has a value for a skipped field, so there must be a

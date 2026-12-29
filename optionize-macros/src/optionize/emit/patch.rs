@@ -28,79 +28,46 @@ impl Mapping {
                 }
             };
             let local = &field.local;
-            if field.managed.wrapped {
-                q! { #local: Option<#Staged>, }
-            } else {
-                q! { #local: #Staged, }
-            }
+            q! { #local: Option<#Staged>, }
         });
         // The code of `stage`. It does everything that can fail, and `apply` only writes the
         // results. So if anything fails, here or in a nested object, the subject is still
         // unchanged.
-        let stage = self.collect_errors(self.managed().map(|field| {
+        let stage = self.managed().map(|field| {
             span!(field.span);
-            let value = {
-                let fallible = field.managed.is_fallible();
-                field.map(
-                    |value| {
-                        let staged = field.upgrade(value, |Nest, value| {
-                            let (Type, member) = (&field.Type, &field.member.subject);
-                            let stage = field.traits.function(
-                                Nest,
-                                pq! { #krate::TryPatch<#Type> },
-                                "stage",
-                            );
-                            q! { #stage(#value, &subject.#member) }
-                        });
-                        match (field.managed.wrapped, fallible) {
-                            (true, true) => q! { Option::map(#staged, Option::Some) },
-                            (true, false) => q! { Option::Some(#staged) },
-                            (false, _) => staged,
-                        }
-                    },
-                    // The value if the object has no update for the field. If the field can
-                    // fail, `None` would mean that it has failed. It is `Some(None)` then, and
-                    // `collect_errors` removes the outer `Some`.
-                    if fallible {
-                        q! { Option::Some(Option::None) }
-                    } else {
-                        q! { Option::None }
-                    },
-                )
-            };
+            let value = field.upgrade(
+                |Nest, value| {
+                    let (Type, member) = (&field.Type, &field.member.subject);
+                    let stage =
+                        field
+                            .traits
+                            .function(Nest, pq! { #krate::TryPatch<#Type> }, "stage");
+                    q! { #stage(#value, &subject.#member) }
+                },
+                q! { Option::None },
+            );
             let local = &field.local;
             q! { let #local = #value; }
-        }));
+        });
         let apply = self.managed().map(|field| {
             span!(field.span);
-            let local = &field.local;
-            let apply = {
-                let value = if field.managed.wrapped {
-                    q! { value }
-                } else {
-                    q! { #local }
-                };
-                let (Type, member) = (&field.Type, &field.member.subject);
-                match field.managed.nest() {
-                    Some(Nest) => {
-                        let apply = field.traits.function(
-                            self.ownership.apply_to_type(Nest),
-                            pq! { #krate::TryPatch<#Type> },
-                            "apply",
-                        );
-                        q! { #apply(#value, &mut subject.#member); }
-                    }
-                    None => q! { subject.#member = #value; },
+            let (Type, member) = (&field.Type, &field.member.subject);
+            let apply = match field.managed.nest() {
+                Some(Nest) => {
+                    let apply = field.traits.function(
+                        self.ownership.apply_to_type(Nest),
+                        pq! { #krate::TryPatch<#Type> },
+                        "apply",
+                    );
+                    q! { #apply(value, &mut subject.#member) }
                 }
+                None => q! { subject.#member = value },
             };
-            if field.managed.wrapped {
-                q! {
-                    if let Option::Some(value) = #local {
-                        #apply
-                    }
+            let local = &field.local;
+            q! {
+                if let Option::Some(value) = #local {
+                    #apply;
                 }
-            } else {
-                apply
             }
         });
 
@@ -132,13 +99,6 @@ impl Mapping {
             q! { #krate::TryPatch<#Subject> for #Source },
             bounds,
             {
-                // Only the `stage` of a nested object uses the subject. Without one, the
-                // parameter is unused, so it gets no name.
-                let parameter = if self.managed().any(|field| field.managed.nest().is_some()) {
-                    q! { subject }
-                } else {
-                    q! { _ }
-                };
                 let locals = self
                     .managed()
                     .map(|FieldView { field, .. }| &field.local)
@@ -147,8 +107,14 @@ impl Mapping {
                     type Staged = #Staged #type_generics;
                     type PatchErrors = #krate::ErrorCollection;
                     #[inline]
-                    fn stage(self, #parameter: &#Subject) -> ::core::result::Result<Self::Staged, Self::PatchErrors> {
-                        #stage
+                    fn stage(self, subject: &#Subject) -> ::core::result::Result<Self::Staged, Self::PatchErrors> {
+                        let mut failed = false;
+                        let mut errors = #krate::ErrorCollection::default();
+                        #(#stage)*
+                        // Only return the errors after all fields, to report all of them.
+                        if failed {
+                            return ::core::result::Result::Err(errors);
+                        }
                         ::core::result::Result::Ok(#Staged {
                             #(#locals: #locals,)*
                             __marker: ::core::marker::PhantomData,

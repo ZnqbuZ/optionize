@@ -29,13 +29,13 @@ impl Ownership {
         }
     }
 
-    /// Does the same for the value of a field: returns `value` itself, or `&value` if the
-    /// object is borrowed.
-    pub fn apply_to_value(&self, span: Span, value: TokenStream) -> TokenStream {
+    /// Returns the `&` that patching and upgrading put in front of a value of the object, or
+    /// nothing if they take it by value.
+    pub fn borrow(&self, span: Span) -> TokenStream {
         span!(span);
         match self {
-            Self::Owned => value,
-            Self::Borrowed { .. } => q! { &#value },
+            Self::Owned => TokenStream::new(),
+            Self::Borrowed { .. } => q! { & },
         }
     }
 

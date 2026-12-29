@@ -15,7 +15,7 @@ use proc_macro2::{Ident, Span, TokenStream};
 use syn::punctuated::Punctuated;
 use syn::{Generics, WhereClause, WherePredicate};
 
-use super::mapping::{Mapping, Ownership, Types, Value};
+use super::mapping::{FieldIr, Mapping, Ownership, Types, Value};
 use super::utils::span;
 use field::FieldView;
 
@@ -104,12 +104,15 @@ impl Mapping {
 
     /// Returns all fields that are not skipped.
     fn managed(&self) -> impl Iterator<Item = FieldView<'_>> {
-        self.fields.iter().filter_map(|field| {
-            Some(FieldView {
-                mapping: self,
-                field,
-                managed: field.managed.as_ref()?,
-            })
+        self.fields.iter().filter_map(|field| self.view(field))
+    }
+
+    /// Returns `field` together with this mapping, or `None` if it is skipped.
+    fn view<'m>(&'m self, field: &'m FieldIr) -> Option<FieldView<'m>> {
+        Some(FieldView {
+            mapping: self,
+            field,
+            managed: field.managed.as_ref()?,
         })
     }
 
@@ -152,34 +155,5 @@ impl Mapping {
         // fails, since the macro cannot see whether that is the case. The implementation of
         // `Patch` adds its own bounds.
         self.nested_bounds("TryPatch").chain(self.upgrade_bounds())
-    }
-
-    /// Generates code that computes the values of all fields, and returns the errors of all of
-    /// them.
-    ///
-    /// `lets` contains one `let` statement for each field. If the field can fail, its variable
-    /// is an `Option`. After an error, it is `None`, and the error has been added to the
-    /// variable `errors`. The code after these statements returns `errors` if any of the
-    /// variables is `None`. Otherwise, it takes the values out of the `Option`s.
-    fn collect_errors(&self, lets: impl Iterator<Item = TokenStream>) -> TokenStream {
-        span!(self.span);
-        let fallible = self
-            .managed()
-            .filter(|field| field.managed.is_fallible())
-            .map(|FieldView { field, .. }| &field.local)
-            .collect::<Vec<_>>();
-        if fallible.is_empty() {
-            return q! { #(#lets)* };
-        }
-        let krate = &self.krate;
-        q! {
-            // Return the errors only after all fields have been computed, to report all of
-            // them.
-            let mut errors = #krate::ErrorCollection::default();
-            #(#lets)*
-            let (#(Option::Some(#fallible),)*) = (#(#fallible,)*) else {
-                return ::core::result::Result::Err(errors);
-            };
-        }
     }
 }

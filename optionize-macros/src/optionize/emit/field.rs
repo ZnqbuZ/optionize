@@ -63,14 +63,15 @@ impl FieldView<'_> {
     }
 
     /// Generates code that turns the `Result` of `call` into an `Option`. If it is an error,
-    /// the code adds that to the variable `errors`, and the result is `None`.
-    pub fn attempt(&self, call: TokenStream) -> TokenStream {
+    /// the code adds that to the variable `errors`, sets `failed`, and the result is `None`.
+    fn attempt(&self, call: TokenStream) -> TokenStream {
         span!(self.span);
         let report = self.report(q! { error });
         q! {
             match #call {
                 ::core::result::Result::Ok(value) => Option::Some(value),
                 ::core::result::Result::Err(error) => {
+                    failed = true;
                     #report
                     Option::None
                 }
@@ -78,62 +79,60 @@ impl FieldView<'_> {
         }
     }
 
-    /// Generates code that reads the field from the object, which is `self`, and does something
-    /// with the value.
+    /// Generates the value that `object` has for the field, as an `Option`: `None` means that
+    /// there is no update. `borrow` is `&`, `&mut`, or nothing. This is the only place that
+    /// reads a field of the object, so nothing else depends on how the object stores it.
     ///
-    /// `map` gets the expression for the value, and returns the code that uses it. If the field
-    /// is an `Option` in the object, this code only runs if there is a value. If there is none,
-    /// the result is `absent`.
-    pub fn map(
-        &self,
-        map: impl FnOnce(TokenStream) -> TokenStream,
-        absent: TokenStream,
-    ) -> TokenStream {
+    /// Usually, the field is such an `Option` itself. If it is flattened, there is always a
+    /// value.
+    pub fn get(&self, borrow: TokenStream, object: TokenStream) -> TokenStream {
         span!(self.span);
-        // The expression moves the value out of the object, or borrows it if the object is
-        // borrowed.
-        let place = {
-            let member = &self.member.object;
-            self.mapping
-                .ownership
-                .apply_to_value(self.span, q! { self.#member })
-        };
-        if !self.managed.wrapped {
-            return map(place);
-        }
-        let mapped = map(q! { value });
-        q! {
-            match #place {
-                Option::Some(value) => #mapped,
-                Option::None => #absent,
-            }
+        let member = &self.member.object;
+        let place = q! { #borrow #object.#member };
+        if self.managed.wrapped {
+            place
+        } else {
+            q! { Option::Some(#place) }
         }
     }
 
-    /// Generates code that turns `value`, the value of the field in the object, into the value
-    /// for the subject.
+    /// The opposite of [`get`](Self::get): generates what the object stores for `value`.
+    pub fn wrap(&self, value: TokenStream) -> TokenStream {
+        span!(self.span);
+        if self.managed.wrapped {
+            q! { Option::Some(#value) }
+        } else {
+            value
+        }
+    }
+
+    /// Generates code that turns the value in the object into the value for the subject. The
+    /// result is an `Option`. If the object has no value, it is `absent`. After an error, it is
+    /// `None`; see [`attempt`](Self::attempt).
     ///
     /// For a nested object, `nested` returns the code for this, which is a call of `stage` or
-    /// `upgrade`. Its arguments are the type of the nested object and the value. If the field
-    /// can fail, the result of the generated code is an `Option`; see
-    /// [`attempt`](Self::attempt).
+    /// `upgrade`. Its arguments are the type of the nested object and the value.
     pub fn upgrade(
         &self,
-        value: TokenStream,
         nested: impl FnOnce(TokenStream, TokenStream) -> TokenStream,
+        absent: TokenStream,
     ) -> TokenStream {
         span!(self.span);
         let ownership = &self.mapping.ownership;
-        match &self.managed.value {
-            Value::Plain => match ownership {
-                Ownership::Owned => value,
-                Ownership::Borrowed { .. } => {
-                    let clone =
-                        self.traits
-                            .function(&self.Type, pq! { ::core::clone::Clone }, "clone");
-                    q! { #clone(#value) }
-                }
-            },
+        let value = q! { value };
+        let upgraded = match &self.managed.value {
+            Value::Plain => {
+                let value = match ownership {
+                    Ownership::Owned => value,
+                    Ownership::Borrowed { .. } => {
+                        let clone =
+                            self.traits
+                                .function(&self.Type, pq! { ::core::clone::Clone }, "clone");
+                        q! { #clone(#value) }
+                    }
+                };
+                q! { Option::Some(#value) }
+            }
             // `upgrade` has already validated the nested object, but it can still fail here.
             // The default function of another field may have changed it in the meantime, if it
             // contains a `Cell` or the like.
@@ -157,8 +156,15 @@ impl FieldView<'_> {
                 if conversion.fallible {
                     self.attempt(converted)
                 } else {
-                    converted
+                    q! { Option::Some(#converted) }
                 }
+            }
+        };
+        let source = self.get(ownership.borrow(self.span), q! { self });
+        q! {
+            match #source {
+                Option::Some(value) => #upgraded,
+                Option::None => #absent,
             }
         }
     }
