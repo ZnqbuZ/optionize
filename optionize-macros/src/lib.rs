@@ -18,8 +18,8 @@ pub fn optionized(args: TokenStream, input: TokenStream) -> TokenStream {
         .into()
 }
 
-#[proc_macro_derive(Optionize, attributes(optionize))]
-pub fn derive(_: TokenStream) -> TokenStream {
+#[proc_macro_derive(Helper, attributes(optionize))]
+pub fn helper(_: TokenStream) -> TokenStream {
     Default::default()
 }
 

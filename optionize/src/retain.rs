@@ -20,31 +20,6 @@ pub trait Schema<Subject, Descriptor = Self>: Sized {
         Descriptor: Schema<Subject> + 's;
 }
 
-/// Extracts the inner value of an optional field, including through type aliases.
-#[doc(hidden)]
-pub trait OptionField {
-    type Value;
-}
-
-impl<Value> OptionField for Option<Value> {
-    type Value = Value;
-}
-
-/// Compares one borrowed field without overlapping another field's bounds.
-///
-/// The index keeps higher-ranked bounds distinct when field types normalize to
-/// the same type or differ only in their lifetimes.
-#[doc(hidden)]
-pub trait Equal<const INDEX: usize> {
-    fn equal(self, other: Self) -> bool;
-}
-
-impl<Value: PartialEq + ?Sized, const INDEX: usize> Equal<INDEX> for &Value {
-    fn equal(self, other: Self) -> bool {
-        PartialEq::eq(self, other)
-    }
-}
-
 /// Removes updates already represented by a borrowed baseline.
 ///
 /// The baseline may be the complete subject or any partial representation using
@@ -85,6 +60,7 @@ mod tests {
     use alloc::string::String;
 
     use super::*;
+    use crate::types::Optional;
     use crate::{Merge, Optionize};
 
     struct Config<Value> {
@@ -147,14 +123,14 @@ mod tests {
 
     impl<Value> Retain<Config<Value>> for ConfigPatch<Value>
     where
-        for<'v> &'v Value: Equal<0>,
+        for<'v> Value: PartialEq,
     {
         fn retain_view<'v>(&mut self, baseline: View<'v, Value>) -> bool
         where
             Config<Value>: 'v,
         {
             if let (Some(value), Some(baseline)) = (self.value.as_ref(), baseline.value)
-                && Equal::<0>::equal(value, baseline)
+                && value == baseline
             {
                 self.value = None;
             }
@@ -222,33 +198,17 @@ mod tests {
     }
 
     #[test]
-    fn equal_distinguishes_fields_with_different_lifetimes() {
-        fn both_equal<'s, 's_>(left: &(&'s str, &'s_ str), right: &(&'s str, &'s_ str)) -> bool
-        where
-            for<'s__> &'s__ &'s str: Equal<0>,
-            for<'s__> &'s__ &'s_ str: Equal<1>,
-        {
-            Equal::<0>::equal(&left.0, &right.0) & Equal::<1>::equal(&left.1, &right.1)
-        }
-
-        let first = String::from("first");
-        let second = String::from("second");
-        let values = (first.as_str(), second.as_str());
-        assert!(both_equal(&values, &values));
-    }
-
-    #[test]
     fn retain_accepts_nested_bounds_with_normalized_field_aliases() {
         // Exercise the same higher-ranked bounds as the generated impl.
         #[allow(unused_lifetimes)]
         fn trim_two<Value>(
             first: &mut ConfigPatch<Value>,
-            second: &mut <Option<ConfigPatch<Value>> as OptionField>::Value,
+            second: &mut <Option<ConfigPatch<Value>> as Optional>::Value,
             baseline: &Config<Value>,
         ) -> bool
         where
             for<'c> ConfigPatch<Value>: Retain<Config<Value>>,
-            for<'c> <Option<ConfigPatch<Value>> as OptionField>::Value: Retain<Config<Value>>,
+            for<'c> <Option<ConfigPatch<Value>> as Optional>::Value: Retain<Config<Value>>,
         {
             let first = Retain::<Config<Value>>::retain_view(first, baseline.view());
             let second = Retain::<Config<Value>>::retain_view(second, baseline.view());

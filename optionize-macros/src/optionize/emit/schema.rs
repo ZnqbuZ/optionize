@@ -143,7 +143,7 @@ impl Retain<'_> {
             let (ty, index) = (&field.ty, field.index);
             match &managed.value {
                 Value::Plain => {
-                    Some(pqs! { field.span => for<#lifetime> &#lifetime #ty: #krate::__private::Equal<#index> })
+                    Some(pqs! { field.span => for<#lifetime> #ty: #krate::__private::field::PartialEq<#index> })
                 }
                 // The unused binder defers concrete comparison bounds until
                 // Retain is used, keeping other operations available without it.
@@ -191,7 +191,7 @@ impl Retain<'_> {
             (true, None) => q! {
                 if let (Option::Some(value), Option::Some(baseline)) =
                     (self.#member.as_ref(), baseline.#local)
-                    && #krate::__private::Equal::<#index>::equal(value, baseline)
+                    && #krate::__private::field::PartialEq::<#index>::__optionize_eq(value, baseline)
                 {
                     self.#member = Option::None;
                 }
@@ -199,7 +199,7 @@ impl Retain<'_> {
             },
             (false, None) => q! {
                 remains |= baseline.#local.is_none_or(|baseline| {
-                    !#krate::__private::Equal::<#index>::equal(&self.#member, baseline)
+                    !#krate::__private::field::PartialEq::<#index>::__optionize_eq(&self.#member, baseline)
                 });
             },
             (true, Some(nest)) => q! {

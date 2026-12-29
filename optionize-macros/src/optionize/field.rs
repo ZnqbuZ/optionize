@@ -324,7 +324,7 @@ impl FieldIr {
             let declared = match direction {
                 Direction::Reverse if wrapped => {
                     let ty = &field.ty;
-                    pq! { <#ty as #krate::__private::OptionField>::Value }
+                    pq! { <#ty as #krate::__private::Optional>::Value }
                 }
                 _ => field.ty.clone(),
             };

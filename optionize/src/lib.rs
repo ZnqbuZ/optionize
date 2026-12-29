@@ -1259,9 +1259,11 @@ mod tests;
 mod readme {}
 
 mod error;
+mod field;
 mod merge;
 mod patch;
 mod retain;
+mod types;
 mod upgrade;
 
 pub use error::{Error, ErrorCollection, FieldInfo, TypeInfo};
@@ -1274,6 +1276,11 @@ pub use upgrade::{Downgrade, Optionize, Upgrade};
 pub mod __private {
     pub extern crate alloc;
 
-    pub use crate::retain::*;
-    pub use optionize_macros::{Optionize, Prepare, discard, expand};
+    pub use optionize_macros::{Helper, Prepare, discard, expand};
+
+    pub use crate::types::Optional;
+
+    pub mod field {
+        pub use crate::field::PartialEq;
+    }
 }

@@ -53,7 +53,7 @@ pub fn expand(args: TokenStream, input: &TokenStream) -> Result<TokenStream> {
     Ok(parse(krate.clone(), input.clone()).unwrap_or_else(|error| {
         let error = error.write_errors();
         quote! {
-            #[derive(#krate::__private::Optionize)]
+            #[derive(#krate::__private::Helper)]
             #input
             #error
         }

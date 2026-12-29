@@ -119,7 +119,7 @@ impl Mapping {
         // them; the fields of an external side cannot be inspected.
         let mut allow = !generated || deprecates(&item);
         let mut declarations = match direction {
-            Direction::Forward => q! { #[derive(#krate::__private::Optionize)] #item },
+            Direction::Forward => q! { #[derive(#krate::__private::Helper)] #item },
             Direction::Reverse => TokenStream::new(),
         };
 
@@ -187,7 +187,7 @@ impl Mapping {
 
         match direction {
             Direction::Reverse => {
-                declarations.extend(q! { #[derive(#krate::__private::Optionize)] #item });
+                declarations.extend(q! { #[derive(#krate::__private::Helper)] #item });
             }
             Direction::Forward if generated => declarations.extend(q! { #item }),
             Direction::Forward => {}
