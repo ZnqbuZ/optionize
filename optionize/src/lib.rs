@@ -621,10 +621,10 @@
 //! and `nest` can be combined: the child patch is always present, but it still
 //! applies its own partial-update rules.
 //!
-//! The nested object is the one that the child declares with its own `#[optionized]`,
-//! whatever its name is and wherever it is. Name any other object with
-//! `nest = EndpointPatch` or `nest = "EndpointPatch"`, such as the hand-written object of
-//! a child that declares none.
+//! The nested object is the one that `#[optionized]` generates for the child, whatever its
+//! name is and wherever it is. Any other object has to be named, as in
+//! `nest = EndpointPatch` or `nest = "EndpointPatch"`, even if the child itself has
+//! `object = EndpointPatch`.
 //!
 //! ```rust
 //! use optionize::{optionized, Load, Downgrade, Merge, Retain};
@@ -1548,9 +1548,10 @@ extern crate self as optionize;
 /// - `nest`, `nest = Type`, or `nest = "Type"`: Delegates this field to a nested object that implements
 ///   `Merge` and `TryPatch` (and `Upgrade` when upgrading is enabled); the parent implements
 ///   `Patch` only when the nested object does, and `Downgrade` only when the nested subject does. Without a type, the nested object is
-///   the one that the field's type declares with `#[optionized]`. With `subject = ...`, the
-///   declared field already supplies the object type, so `nest` always needs a type, which is
-///   that of the field in the subject.
+///   the one that `#[optionized]` generates for the field's type. If that has `object = ...`
+///   instead, name the object here as well. With `subject = ...`, the declared field already
+///   supplies the object type, so `nest` always needs a type, which is that of the field in the
+///   subject.
 ///   A written type needs its generic arguments. In strings, `{}` is replaced with the
 ///   annotated struct's name.
 ///   A field of type `Option<Child>` nests `Option<ChildOptional>`, whose patch may also clear

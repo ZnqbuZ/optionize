@@ -15,7 +15,7 @@ use proc_macro2::{Ident, Span, TokenStream};
 use syn::punctuated::Punctuated;
 use syn::{Generics, WhereClause, WherePredicate};
 
-use super::mapping::{FieldIr, Mapping, Ownership, Side, Types, Value};
+use super::mapping::{FieldIr, Mapping, Ownership, Types, Value};
 use super::utils::span;
 use field::FieldView;
 
@@ -45,20 +45,19 @@ impl Mapping {
         span!(self.span);
         let impls = [
             // `Subject`, which tells the parent of a nested struct which object belongs to it.
-            match self.side {
-                Side::Subject => {
-                    let krate = &self.krate;
-                    let Types {
-                        Subject, Object, ..
-                    } = &self.types;
-                    self.implement(
-                        &self.params.base,
-                        q! { #krate::__private::Subject for #Subject },
-                        [],
-                        q! { type Object = #Object; },
-                    )
-                }
-                Side::Object => TokenStream::new(),
+            if self.generated {
+                let krate = &self.krate;
+                let Types {
+                    Subject, Object, ..
+                } = &self.types;
+                self.implement(
+                    &self.params.base,
+                    q! { #krate::__private::Subject for #Subject },
+                    [],
+                    q! { type Object = #Object; },
+                )
+            } else {
+                TokenStream::new()
             },
             self.merge(),
             self.try_patch(),

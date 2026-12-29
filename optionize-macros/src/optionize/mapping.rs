@@ -39,6 +39,8 @@ pub struct Mapping {
     pub params: Params,
     /// Whether the annotated struct is the subject or the object.
     pub side: Side,
+    /// Whether the macro generates the object. Otherwise, the user has declared it.
+    pub generated: bool,
     pub ownership: Ownership,
     pub fields: Vec<FieldIr>,
     pub hidden: Hidden,
@@ -357,6 +359,7 @@ impl Mapping {
             krate: krate.clone(),
             span,
             side,
+            generated,
             declarations: {
                 // The subject keeps its attributes `#[optionize(...)]`, which `Helper` declares.
                 // The object has none.

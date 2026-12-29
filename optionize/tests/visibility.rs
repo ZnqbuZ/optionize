@@ -161,3 +161,22 @@ fn public_objects_can_have_private_subjects() {
     assert_eq!(config.port, 2);
     assert_eq!(config.downgrade().upgrade().unwrap().port, 2);
 }
+
+/// The macro is on the subject, which is more visible than the object.
+#[test]
+fn public_subjects_can_have_private_objects() {
+    struct Patch {
+        port: Option<u16>,
+    }
+
+    #[optionized]
+    #[optionize(object = Patch)]
+    pub struct Config {
+        port: u16,
+    }
+
+    let mut config = Config { port: 1 };
+    config.load(Patch { port: Some(2) });
+    assert_eq!(config.port, 2);
+    assert_eq!(config.downgrade().upgrade().unwrap().port, 2);
+}

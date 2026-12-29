@@ -16,16 +16,19 @@ impl<Value> Optional for Option<Value> {
     type Value = Value;
 }
 
-/// The macro implements this for a struct that it is on, if this struct is the subject. `Object`
-/// is the object of the mapping.
+/// The macro implements this for a subject if it generates the object. `Object` is this object.
 ///
 /// A parent uses it for a field with `nest` but without a type, as in
 /// `#[optionize(nest)] child: Child`, to find the object that belongs to `Child`. The object
 /// need not be imported for this, and `Child` may be an alias.
+///
+/// The macro does not implement it for a subject with `object = Patch`. The subject may be public
+/// and `Patch` private, and the compiler does not allow a private type as `Object` then. A
+/// generated object always has the visibility of its subject.
 #[doc(hidden)]
 #[diagnostic::on_unimplemented(
     message = "the object of `{Self}` is unknown",
-    label = "`{Self}` does not declare one with `#[optionized]`",
+    label = "`#[optionized]` has not generated one",
     note = "name the object instead: `nest = Type`"
 )]
 pub trait Subject {
