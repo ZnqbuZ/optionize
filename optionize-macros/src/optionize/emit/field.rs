@@ -3,7 +3,7 @@ use std::ops::Deref;
 
 use crate::optionize::common::ToStringExt;
 use crate::optionize::mapping::{FieldIr, Managed, Mapping, Ownership, Types, Value};
-use crate::optionize::utils::{call, span};
+use crate::optionize::utils::span;
 
 /// A field that is not skipped, together with the mapping it belongs to.
 #[derive(Clone, Copy)]
@@ -139,8 +139,7 @@ impl FieldView<'_> {
             // contains a `Cell` or the like.
             Value::Nested(Nest) => self.attempt(nested(ownership.apply_to_type(Nest), value)),
             Value::Converted(conversion) => {
-                let converted = call(
-                    self.span,
+                let converted = self.call(
                     &conversion.upgrade.code,
                     {
                         let (Type, Source) =

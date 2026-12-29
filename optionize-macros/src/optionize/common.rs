@@ -9,12 +9,13 @@ use darling::FromMeta;
 use darling::ast::NestedMeta;
 use proc_macro_crate::{FoundCrate, crate_name};
 use proc_macro2::TokenStream;
-use quote::{ToTokens, format_ident};
+use quote::{ToTokens, format_ident, quote};
 use std::slice;
 use syn::ext::IdentExt;
 use syn::parse::Parse;
 use syn::{
-    Attribute, Error, Expr, Member, Meta, Path, Result, WherePredicate, parse_quote, parse2,
+    Attribute, Error, Expr, Member, Meta, MetaList, Path, Result, WherePredicate, parse_quote,
+    parse2,
 };
 
 use super::NAME;
@@ -169,6 +170,30 @@ pub fn is_own(attr: &Attribute) -> bool {
         .segments
         .last()
         .is_some_and(|segment| segment.ident == NAME)
+}
+
+/// Returns the attributes among `attrs` that set lint levels, such as `#[allow(...)]`, for use
+/// on the code that is generated for the item with these attributes. The built-in derives copy
+/// them as well.
+///
+/// Two of them are changed:
+///
+/// - `expect` becomes `allow`. The compiler warns if an expected lint does not occur. It occurs
+///   in the item, but not necessarily in the generated code.
+/// - `forbid` becomes `deny`. With `forbid`, each `allow` in the generated code would be an
+///   error.
+pub fn lints(attrs: &[Attribute]) -> impl Iterator<Item = TokenStream> + '_ {
+    attrs.iter().filter_map(|attr| {
+        let Meta::List(MetaList { path, tokens, .. }) = &attr.meta else {
+            return None;
+        };
+        match &*path.get_ident()?.to_string() {
+            "allow" | "warn" | "deny" => Some(quote! { #attr }),
+            "expect" => Some(quote! { #[allow(#tokens)] }),
+            "forbid" => Some(quote! { #[deny(#tokens)] }),
+            _ => None,
+        }
+    })
 }
 
 /// Adds `to_string` to types of syn that do not implement `Display`.

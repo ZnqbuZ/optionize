@@ -72,10 +72,11 @@ impl Mapping {
             self.upgrade(),
             self.downgrade(),
         ];
-        let declarations = &self.declarations;
+        let (declarations, lints) = (&self.declarations, &self.lints);
         let allow = self.allow_deprecated.then(|| q! { #[allow(deprecated)] });
         q! {
             #declarations
+            #(#lints)*
             #allow
             const _: () = { #(#impls)* };
         }

@@ -21,7 +21,7 @@ use syn::{
 };
 
 use super::args::{FieldArgs, KeyedValue, MarkedArgs, StructArgs, TypeArg};
-use super::common::{Bounded, Crate, Errors, pqs, qs};
+use super::common::{Bounded, Crate, Errors, lints, pqs, qs};
 use super::utils::{is_deprecated, replace_self, span};
 
 pub use field::{Context, DefaultValue, FieldIr, Managed, Value};
@@ -52,6 +52,9 @@ pub struct Mapping {
     /// The declaration of the annotated struct, and that of the object if the macro generates
     /// one.
     pub declarations: TokenStream,
+    /// The attributes on the struct that set lint levels. They also apply to the
+    /// implementations.
+    pub lints: Vec<TokenStream>,
     /// Whether the implementations get an `#[allow(deprecated)]`.
     pub allow_deprecated: bool,
 }
@@ -387,6 +390,7 @@ impl Mapping {
             hidden,
             marker,
             upgradable,
+            lints: lints(&input.attrs).collect(),
         })
     }
 }

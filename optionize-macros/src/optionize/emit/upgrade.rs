@@ -98,7 +98,13 @@ impl Mapping {
                 // A skipped field is always missing.
                 q! { true }
             };
-            let value = call(span, function, Signature, self.ownership.self_ref(span));
+            let value = call(
+                span,
+                &[],
+                function,
+                Signature,
+                self.ownership.self_ref(span),
+            );
             let members = fields.iter().map(|field| &field.member.subject);
             let locals = fields.iter().map(|field| &field.local).collect::<Vec<_>>();
             let nones = fields.iter().map(|_| q! { Option::None });
@@ -121,8 +127,7 @@ impl Mapping {
             };
             span!(field.span);
             let (Type, Object) = (&field.Type, &self.types.Object);
-            let value = call(
-                field.span,
+            let value = field.call(
                 &default.code,
                 q! { fn(&#Object) -> #Type },
                 self.ownership.self_ref(field.span),
@@ -242,8 +247,7 @@ impl Mapping {
                     }
                     Value::Converted(conversion) => {
                         let Object = &conversion.Object;
-                        call(
-                            field.span,
+                        field.call(
                             &conversion.downgrade.code,
                             q! { fn(#Type) -> #Object },
                             value,

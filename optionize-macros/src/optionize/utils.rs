@@ -61,6 +61,7 @@ pub fn located_at(tokens: impl ToTokens, span: Span) -> TokenStream {
 /// parameter types of a closure, which the user can thus omit.
 pub fn call(
     span: Span,
+    lints: &[TokenStream],
     function: impl ToTokens,
     Signature: TokenStream,
     argument: TokenStream,
@@ -68,6 +69,7 @@ pub fn call(
     span!(span);
     q! {
         {
+            #(#lints)*
             let function: #Signature = #function;
             function(#argument)
         }

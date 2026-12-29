@@ -287,6 +287,9 @@
 //! `allow(deprecated)`. Direct accesses in user code still follow the user's lint
 //! settings, and deprecation attributes are inherited normally.
 //!
+//! The lint levels of a struct or a field, such as `#[allow(clippy::cast_lossless)]`,
+//! also apply to the functions in its options.
+//!
 //! This example retains the type's documentation while replacing its entire
 //! derive list, and retains the field's documentation while appending another line:
 //!
