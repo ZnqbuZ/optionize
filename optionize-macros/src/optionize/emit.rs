@@ -44,18 +44,26 @@ impl Mapping {
     pub fn emit(&self) -> TokenStream {
         span!(self.span);
         let impls = [
-            // `Subject`, which tells the parent of a nested struct which object belongs to it.
+            // `Subject` and `Object`, which tell the parent of a nested struct what is on the
+            // other side of its mapping.
             if self.generated {
                 let krate = &self.krate;
                 let Types {
                     Subject, Object, ..
                 } = &self.types;
-                self.implement(
-                    &self.params.base,
-                    q! { #krate::__private::Subject for #Subject },
-                    [],
-                    q! { type Object = #Object; },
-                )
+                [
+                    (
+                        q! { #krate::__private::Subject for #Subject },
+                        q! { type Object = #Object; },
+                    ),
+                    (
+                        q! { #krate::__private::Object for #Object },
+                        q! { type Subject = #Subject; },
+                    ),
+                ]
+                .map(|(header, body)| self.implement(&self.params.base, header, [], body))
+                .into_iter()
+                .collect()
             } else {
                 TokenStream::new()
             },

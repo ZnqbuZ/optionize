@@ -49,7 +49,7 @@ CASES = {
     "upgrade_partial": ("`ConfigOptional` cannot be upgraded to `Config`", "patch"),
     "retain_unrelated": ("`ConfigOptional` cannot be compared with `u16`", "port"),
     "nest_unknown": ("the object of `Child` is unknown", "[optionize(nest)]"),
-    "nest_reverse": ("`nest` requires the type of the field in the subject when `subject` is specified", "nest"),
+    "nest_unknown_subject": ("the subject of `ChildPatch` is unknown", "#"),
     "default_missing_static": ("the trait bound `Name<'static>: Default` is not satisfied", "[optionize(default)]"),
     "trait_not_imported": ("trait `Upgrade` which provides `upgrade` is implemented but not in scope", "upgrade"),
     "skip_without_default": ("the trait bound `Connection: Default` is not satisfied", "[optionize(skip)]"),

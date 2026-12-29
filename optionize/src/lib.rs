@@ -1034,8 +1034,9 @@
 //! annotation, but its fields have to be visible to the object. Declare ordinary object
 //! fields as `Option<Value>` yourself; type aliases for `Option` also work.
 //! Flattened fields retain their declared types. In this direction, a field's `name`
-//! selects the **subject** field, and `nest` always needs a type, which is that of the
-//! field in the **subject**.
+//! selects the **subject** field, and `nest = Type` names the type of the field in the
+//! **subject**. As in the other direction, `nest` needs no type if `#[optionized]` has
+//! generated the nested object.
 //!
 //! ```rust
 //! use optionize::{optionized, Load, Downgrade, Upgrade, Retain};
@@ -1550,8 +1551,8 @@ extern crate self as optionize;
 ///   `Patch` only when the nested object does, and `Downgrade` only when the nested subject does. Without a type, the nested object is
 ///   the one that `#[optionized]` generates for the field's type. If that has `object = ...`
 ///   instead, name the object here as well. With `subject = ...`, the declared field already
-///   supplies the object type, so `nest` always needs a type, which is that of the field in the
-///   subject.
+///   supplies the object type, so `nest` stands for the type of the field in the subject. Name
+///   it unless `#[optionized]` has generated the nested object.
 ///   A written type needs its generic arguments. In strings, `{}` is replaced with the
 ///   annotated struct's name.
 ///   A field of type `Option<Child>` nests `Option<ChildOptional>`, whose patch may also clear
@@ -1613,7 +1614,7 @@ pub mod __private {
     pub use optionize_macros::{Helper, Prepare, discard, expand};
 
     pub use crate::error::Failures;
-    pub use crate::types::{Optional, Subject};
+    pub use crate::types::{Object, Optional, Subject};
 
     pub mod field {
         pub use crate::field::{Clone, Default, From, PartialEq, TryFrom};

@@ -226,18 +226,10 @@ impl FieldIr {
                     Override::Explicit(Nest) => {
                         Type::Path(Nest.format(context.ident, &context.SelfType)?)
                     }
-                    // With `subject = ...`, `Declared` is an object, and that does not say what
-                    // its subject is.
-                    Override::Inherit if context.side == Side::Object => {
-                        return Err(Error::new(
-                            span,
-                            "`nest` requires the type of the field in the subject \
-                             when `subject` is specified",
-                        ));
-                    }
-                    Override::Inherit => pqs! { span =>
-                        <#Declared as #krate::__private::Subject>::Object
-                    },
+                    Override::Inherit => context.side.pick(
+                        pqs! { span => <#Declared as #krate::__private::Subject>::Object },
+                        pqs! { span => <#Declared as #krate::__private::Object>::Subject },
+                    ),
                 })
             }
             None => None,

@@ -274,27 +274,6 @@ fn functions_follow_their_clause() {
     }
 }
 
-/// With `subject = ...`, the type of a field is the nested object. The macro cannot find out which
-/// subject belongs to it.
-#[test]
-fn nested_objects_need_the_type_of_their_subject() {
-    let messages = errors(quote! {
-        #[optionize(subject = Parent)]
-        struct ParentPatch {
-            #[optionize(nest)]
-            wrapped: Option<ChildPatch>,
-            #[optionize(flatten, nest)]
-            flattened: ChildPatch,
-            #[optionize(nest = Child)]
-            named: Option<ChildPatch>,
-        }
-    });
-    assert_eq!(
-        messages,
-        ["`nest` requires the type of the field in the subject when `subject` is specified"; 2]
-    );
-}
-
 #[test]
 fn converted_fields_reject_nesting() {
     let messages = errors(quote! {
