@@ -1,0 +1,30 @@
+/// One of the two structs that are mapped to each other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Subject,
+    Object,
+}
+
+impl Side {
+    /// Creates a [`Sides`] from `own`, the value for this side, and `other`, the value for the
+    /// other side.
+    pub fn place<T>(self, own: T, other: T) -> Sides<T> {
+        match self {
+            Self::Subject => Sides {
+                subject: own,
+                object: other,
+            },
+            Self::Object => Sides {
+                subject: other,
+                object: own,
+            },
+        }
+    }
+}
+
+/// Two values of the same kind, one for the subject and one for the object, such as the names
+/// of a field in the two structs.
+pub struct Sides<T> {
+    pub subject: T,
+    pub object: T,
+}

@@ -1,169 +1,80 @@
 use proc_macro2::TokenStream;
 
-use super::super::common::{pqs, qs};
-use super::super::field::{FieldIr, Managed, Value};
-use super::super::mapping::{Lifetimes, Types};
-use super::super::utils::span;
-use super::{Retain, Schema};
+use crate::optionize::common::pqs;
+use crate::optionize::mapping::{Managed, Mapping, Side, Types, Value};
+use crate::optionize::utils::span;
 
-impl Schema<'_> {
-    pub(super) fn emit(&self) -> TokenStream {
-        span!(self.span);
+impl Mapping {
+    pub fn retain(&self) -> TokenStream {
         let krate = &self.krate;
-        let Types {
-            subject, object, ..
-        } = &self.types;
-        let Lifetimes {
-            view: lifetime,
-            this,
-        } = &self.hidden.lifetimes;
-        let view = &self.hidden.view;
-        // Only the view itself carries its lifetime; the impls name it per item.
-        let (impl_generics, type_generics, where_clause) = self.params.view.split_for_impl();
-
-        let fields = self.fields.iter().map(|field| {
-            let FieldIr {
-                ty,
-                visibility,
-                local,
-                ..
-            } = field;
-            let ty = match field.nest() {
-                Some(nest) => qs! { field.span => <#nest as #krate::Schema<#ty>>::View<#lifetime> },
-                None => qs! { field.span => &#lifetime #ty },
+        // For each field, code that removes the update if the baseline already has the value,
+        // and sets `remains` to true if the update is still there after that.
+        let fields = self.managed().map(|field| {
+            span!(field.span);
+            // An expression that is true if `value`, the update in the patch, equals `baseline`,
+            // the value in the view of the baseline. `None` if the two cannot be compared.
+            let same = {
+                let (Type, index) = (&field.Type, field.traits.index);
+                match &field.managed.value {
+                    // Always call the copy of `PartialEq` here. If the field is a function
+                    // pointer, a direct call of `PartialEq::eq` triggers the lint
+                    // `unpredictable_function_pointer_comparisons` in the user's crate.
+                    Value::Plain => Some(q! { #krate::__private::field::PartialEq::<#index>::__optionize_eq(&*value, baseline) }),
+                    Value::Nested(Nest) => Some(
+                        q! { !<#Nest as #krate::Retain<#Type>>::retain_view(value, baseline) },
+                    ),
+                    // The two values have different types, so they cannot be compared.
+                    Value::Converted(_) => None,
+                }
             };
-            qs! { field.span => #visibility #local: Option<#ty>, }
+            let (local, member) = (&field.local, &field.member.object);
+            match (field.managed.wrapped, same) {
+                (true, Some(same)) => q! {
+                    if let (Option::Some(value), Option::Some(baseline)) =
+                        (self.#member.as_mut(), baseline.#local)
+                        && #same
+                    {
+                        self.#member = Option::None;
+                    }
+                    remains |= self.#member.is_some();
+                },
+                (true, None) => q! { remains |= self.#member.is_some(); },
+                // A flattened field cannot be set to `None`, so the update stays in the patch
+                // even if the baseline already has the value.
+                (false, Some(same)) => q! {
+                    let value = &mut self.#member;
+                    remains |= baseline.#local.is_none_or(|baseline| !#same);
+                },
+                (false, None) => q! { remains = true; },
+            }
         });
-        let locals = self.fields.iter().map(|field| &field.local);
-        let declaration = q! {
-            // A nominal view keeps private field types out of public associated types.
-            // The anonymous const keeps the helper out of the surrounding namespace.
-            #[doc(hidden)]
-            #[allow(private_bounds)]
-            pub struct #view #impl_generics #where_clause {
-                #(#fields)*
-                #[allow(clippy::type_complexity)]
-                __marker: ::core::marker::PhantomData<fn() -> &#lifetime (#subject, #object)>,
-            }
-            impl #impl_generics ::core::default::Default for #view #type_generics #where_clause {
-                fn default() -> Self {
-                    Self { #(#locals: Option::None,)* __marker: ::core::marker::PhantomData }
-                }
-            }
-        };
 
-        let fields = self.fields.iter().map(|field| self.object(field));
-        let own = self.implement(
-            &self.params.base,
-            q! { #krate::Schema<#subject> for #object },
-            &self.bounds.common,
-            q! {
-                type View<#lifetime> = #view #type_generics
-                where #subject: #lifetime, Self: #lifetime;
-                #[inline]
-                fn view<#this>(&#this self) -> <Self as #krate::Schema<#subject>>::View<#this>
-                where #subject: #this, Self: #this {
-                    #view { #(#fields)* __marker: ::core::marker::PhantomData }
-                }
-            },
-        );
-
-        // Only complete baselines need nested subject views. Defer these bounds so
-        // concrete nested objects remain usable without subject implementations.
-        let where_clause = self.bounds.with(self.nested(|field, nest| {
-            let ty = &field.ty;
-            [pqs! { field.span => for<#lifetime> #ty: #krate::Schema<#ty, #nest> }]
-        }));
-        let fields = self.fields.iter().map(|field| self.subject(field));
-        let paired = self.implement(
-            &self.params.base,
-            q! { #krate::Schema<#subject, #object> for #subject },
-            &where_clause,
-            q! {
-                type View<#lifetime> = #view #type_generics
-                where #subject: #lifetime, #object: #lifetime;
-                #[inline]
-                fn view<#this>(&#this self) -> <#object as #krate::Schema<#subject>>::View<#this>
-                where #subject: #this, #object: #this {
-                    #view { #(#fields)* __marker: ::core::marker::PhantomData }
-                }
-            },
-        );
-
-        q! { #declaration #own #paired }
-    }
-
-    /// The view of the object's field.
-    fn object(&self, field: &FieldIr) -> TokenStream {
-        let (krate, ty, local) = (&self.krate, &field.ty, &field.local);
-        let member = &field.member.object;
-        span!(field.span);
-        let view = match field.managed() {
-            Some(Managed { wrapped, value }) if !matches!(value, Value::Converted(_)) => {
-                let view = if *wrapped {
-                    q! { self.#member.as_ref() }
-                } else {
-                    q! { Option::Some(&self.#member) }
-                };
-                match value {
-                    Value::Nested(nest) => q! { #view.map(<#nest as #krate::Schema<#ty>>::view) },
-                    _ => view,
-                }
-            }
-            // The object lacks a skipped field. The two sides of a converted one
-            // hold different types, so the shared view cannot borrow it. Either
-            // way, the object reports an unknown baseline field.
-            _ => q! { Option::None },
-        };
-        q! { #local: #view, }
-    }
-
-    /// The view of the subject's field.
-    fn subject(&self, field: &FieldIr) -> TokenStream {
-        let (krate, ty, local) = (&self.krate, &field.ty, &field.local);
-        let member = &field.member.subject;
-        span!(field.span);
-        let view = match field.nest() {
-            Some(nest) => q! { <#ty as #krate::Schema<#ty, #nest>>::view(&self.#member) },
-            None => q! { &self.#member },
-        };
-        q! { #local: Option::Some(#view), }
-    }
-}
-
-impl Retain<'_> {
-    pub(super) fn emit(&self) -> TokenStream {
         span!(self.span);
-        let krate = &self.krate;
         let Types {
-            subject, object, ..
+            Subject, Object, ..
         } = &self.types;
-        let (view, lifetime) = (&self.hidden.view, &self.hidden.lifetimes.view);
+        let (View, binder) = (&self.hidden.View, &self.hidden.binder);
         let (_, type_generics, _) = self.params.view.split_for_impl();
-        let where_clause = self.bounds.with(self.managed().filter_map(|(field, managed)| {
-            let (ty, index) = (&field.ty, field.index);
-            match &managed.value {
-                Value::Plain => {
-                    Some(pqs! { field.span => for<#lifetime> #ty: #krate::__private::field::PartialEq<#index> })
-                }
-                // The unused binder defers concrete comparison bounds until
-                // Retain is used, keeping other operations available without it.
-                Value::Nested(nest) => Some(pqs! { field.span => for<#lifetime> #nest: #krate::Retain<#ty> }),
-                // Converted fields have no comparable view entry.
-                Value::Converted(_) => None,
-            }
-        }));
-        let fields = self
-            .managed()
-            .map(|(field, managed)| self.field(field, managed));
         self.implement(
             &self.params.base,
-            q! { #krate::Retain<#subject, #object> for #object },
-            &where_clause,
+            q! { #krate::Retain<#Subject, #Object> for #Object },
+            // The bounds that are necessary to compare the fields. They have a `for<'v>`, so
+            // that it is no error if a type cannot be compared. The object then just does not
+            // implement `Retain`. See `Hidden::binder`.
+            self.managed().filter_map(|field| {
+                let (Type, index, span) = (&field.Type, field.traits.index, field.span);
+                match &field.managed.value {
+                    Value::Plain => Some(pqs! { span => for<#binder> #Type: #krate::__private::field::PartialEq<#index> }),
+                    Value::Nested(Nest) => {
+                        Some(pqs! { span => for<#binder> #Nest: #krate::Retain<#Type> })
+                    }
+                    Value::Converted(_) => None,
+                }
+            }),
             q! {
                 #[inline]
-                fn retain_view<#lifetime>(&mut self, baseline: #view #type_generics) -> bool
-                where #subject: #lifetime, #object: #lifetime {
+                fn retain_view<#binder>(&mut self, baseline: #View #type_generics) -> bool
+                where #Subject: #binder, #Object: #binder {
                     let mut remains = false;
                     #(#fields)*
                     remains
@@ -172,51 +83,129 @@ impl Retain<'_> {
         )
     }
 
-    fn field(&self, field: &FieldIr, managed: &Managed) -> TokenStream {
+    /// Generates the hidden struct [`View`](crate::optionize::mapping::Hidden::View), and two
+    /// implementations of `Schema` that create it: one for the subject, and one for the object.
+    pub fn schema(&self) -> TokenStream {
         let krate = &self.krate;
-        let FieldIr {
-            ty, index, local, ..
-        } = field;
-        let member = &field.member.object;
-        span!(field.span);
-        let nest = match &managed.value {
-            Value::Plain => None,
-            Value::Nested(nest) => Some(nest),
-            // A converted field has no comparable view entry; any stored update is kept.
-            Value::Converted(_) if managed.wrapped => {
-                return q! { remains |= self.#member.is_some(); };
+        let (View, binder, this) = (&self.hidden.View, &self.hidden.binder, &self.hidden.this);
+        let fields = self.fields.iter().map(|field| {
+            span!(field.span);
+            let (Type, visibility, local) = (&field.Type, &field.visibility, &field.local);
+            let Type = match field.managed.as_ref().and_then(Managed::nest) {
+                Some(Nest) => q! { <#Nest as #krate::Schema<#Type>>::View<#binder> },
+                None => q! { &#binder #Type },
+            };
+            q! { #visibility #local: Option<#Type>, }
+        });
+        let views = [Side::Subject, Side::Object].map(|side| {
+            self.fields
+                .iter()
+                .map(|field| {
+                    span!(field.span);
+                    let (Type, local) = (&field.Type, &field.local);
+                    let nest = field.managed.as_ref().and_then(Managed::nest);
+                    let view = match (side, &field.managed) {
+                        // The subject has a value for every field.
+                        (Side::Subject, _) => {
+                            let member = &field.member.subject;
+                            let value = match nest {
+                                Some(Nest) => {
+                                    q! { <#Type as #krate::Schema<#Type, #Nest>>::view(&self.#member) }
+                                }
+                                None => q! { &self.#member },
+                            };
+                            q! { Option::Some(#value) }
+                        }
+                        // The object does not have a skipped field. The value of a converted
+                        // field has a different type than in the subject, so the view, which is
+                        // the same for both, cannot contain it.
+                        (Side::Object, None)
+                        | (
+                            Side::Object,
+                            Some(Managed {
+                                value: Value::Converted(_),
+                                ..
+                            }),
+                        ) => q! { Option::None },
+                        (Side::Object, Some(managed)) => {
+                            let member = &field.member.object;
+                            let value = if managed.wrapped {
+                                q! { self.#member.as_ref() }
+                            } else {
+                                q! { Option::Some(&self.#member) }
+                            };
+                            match nest {
+                                Some(Nest) => {
+                                    q! { #value.map(<#Nest as #krate::Schema<#Type>>::view) }
+                                }
+                                None => value,
+                            }
+                        }
+                    };
+                    q! { #local: #view, }
+                })
+                .collect::<TokenStream>()
+        });
+
+        span!(self.span);
+        let Types {
+            Subject, Object, ..
+        } = &self.types;
+        let (impl_generics, type_generics, _) = self.params.view.split_for_impl();
+        let declaration = {
+            let where_clause = self.where_clause(&self.params.view, []);
+            let locals = self.fields.iter().map(|field| &field.local);
+            q! {
+                // `View` is a public type, and the compiler does not allow private types in it,
+                // but the type of a field may be private. A struct can have private fields of
+                // such types.
+                #[doc(hidden)]
+                #[allow(private_bounds)]
+                pub struct #View #impl_generics #where_clause {
+                    #(#fields)*
+                    #[allow(clippy::type_complexity)]
+                    __marker: ::core::marker::PhantomData<fn() -> &#binder (#Subject, #Object)>,
+                }
+                impl #impl_generics ::core::default::Default for #View #type_generics #where_clause {
+                    fn default() -> Self {
+                        Self { #(#locals: Option::None,)* __marker: ::core::marker::PhantomData }
+                    }
+                }
             }
-            Value::Converted(_) => return q! { remains = true; },
         };
-        match (managed.wrapped, nest) {
-            (true, None) => q! {
-                if let (Option::Some(value), Option::Some(baseline)) =
-                    (self.#member.as_ref(), baseline.#local)
-                    && #krate::__private::field::PartialEq::<#index>::__optionize_eq(value, baseline)
-                {
-                    self.#member = Option::None;
-                }
-                remains |= self.#member.is_some();
-            },
-            (false, None) => q! {
-                remains |= baseline.#local.is_none_or(|baseline| {
-                    !#krate::__private::field::PartialEq::<#index>::__optionize_eq(&self.#member, baseline)
-                });
-            },
-            (true, Some(nest)) => q! {
-                if let (Option::Some(value), Option::Some(baseline)) =
-                    (self.#member.as_mut(), baseline.#local)
-                    && !<#nest as #krate::Retain<#ty>>::retain_view(value, baseline)
-                {
-                    self.#member = Option::None;
-                }
-                remains |= self.#member.is_some();
-            },
-            (false, Some(nest)) => q! {
-                remains |= baseline.#local.is_none_or(|baseline| {
-                    <#nest as #krate::Retain<#ty>>::retain_view(&mut self.#member, baseline)
-                });
-            },
-        }
+        let [subject, object] = views;
+        let implementations = [
+            (
+                Subject,
+                subject,
+                // Only the subject needs these bounds, and only if it is used as a baseline.
+                // They have a `for<'v>`, so that a nested object also works with a subject
+                // that does not implement `Schema`. See `Hidden::binder`.
+                self.managed()
+                    .filter_map(|field| {
+                        let (Type, Nest) = (&field.Type, field.managed.nest()?);
+                        Some(pqs! { field.span => for<#binder> #Type: #krate::Schema<#Type, #Nest> })
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+            (Object, object, Vec::new()),
+        ]
+        .map(|(Owner, fields, bounds)| {
+            self.implement(
+                &self.params.base,
+                q! { #krate::Schema<#Subject, #Object> for #Owner },
+                bounds,
+                q! {
+                    type View<#binder> = #View #type_generics
+                    where #Subject: #binder, #Object: #binder;
+                    #[inline]
+                    fn view<#this>(&#this self) -> <#Object as #krate::Schema<#Subject>>::View<#this>
+                    where #Subject: #this, #Object: #this {
+                        #View { #fields __marker: ::core::marker::PhantomData }
+                    }
+                },
+            )
+        });
+        q! { #declaration #(#implementations)* }
     }
 }

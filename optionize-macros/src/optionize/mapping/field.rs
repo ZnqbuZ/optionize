@@ -1,0 +1,343 @@
+use darling::FromAttributes;
+use darling::util::Override;
+use proc_macro2::{Ident, Span};
+use quote::format_ident;
+use syn::spanned::Spanned;
+use syn::{Error, Expr, Field, Index, Member, Result, Type, Visibility};
+
+use super::{Ownership, Side, Sides, Traits};
+use crate::optionize::args::{FieldArgs, KeyedValue, TypeArg};
+use crate::optionize::common::{Bounded, Crate, ToStringExt, is_own};
+use crate::optionize::utils::{format, span};
+
+/// A field of the subject, with everything that is necessary to generate code for it.
+pub struct FieldIr {
+    /// The type of the field in the subject. The type in the object is in `managed`.
+    pub Type: Type,
+    /// Writes the paths of the functions that the two types of the field have from traits.
+    pub traits: Traits,
+    /// The name of the field in both structs, or its index in a tuple struct.
+    pub member: Sides<Member>,
+    /// What the object stores for the field. `None` if the field is skipped, since the object
+    /// does not have it then.
+    pub managed: Option<Managed>,
+    /// How to fill the field if the object has no value for it. `None` if this is an error, or
+    /// cannot happen.
+    pub default: Option<DefaultValue>,
+    /// The location for errors about the field: its attributes `#[optionize(...)]`, or its name
+    /// and type if it has none.
+    pub span: Span,
+    /// The visibility of the field in the annotated struct. The field in the struct
+    /// [`Hidden::View`](super::Hidden::View) has the same.
+    pub visibility: Visibility,
+    /// The name of the variable that contains the value of this field in a generated function,
+    /// and the name of the field in [`Hidden::View`](super::Hidden::View).
+    pub local: Ident,
+}
+
+/// What the object stores for a field that is not skipped.
+pub struct Managed {
+    /// Whether the type in the object is wrapped in an `Option`. `flatten` prevents this.
+    pub wrapped: bool,
+    pub value: Value,
+}
+
+impl Managed {
+    /// Returns the type of the nested object, if the field has `nest`.
+    pub fn nest(&self) -> Option<&Type> {
+        match &self.value {
+            Value::Nested(Nest) => Some(Nest.as_ref()),
+            _ => None,
+        }
+    }
+
+    /// Returns the conversions of the field, if it has `as`.
+    pub fn conversion(&self) -> Option<&Conversion> {
+        match &self.value {
+            Value::Converted(conversion) => Some(conversion.as_ref()),
+            _ => None,
+        }
+    }
+
+    /// Returns whether the field can cause an error when an object is staged or upgraded. If
+    /// so, the generated code stores its value as an `Option` at first; see
+    /// `Mapping::collect_errors`.
+    ///
+    /// This is the case for a conversion that returns a `Result`. It is also assumed for every
+    /// nested object, since the macro cannot see whether the nested struct contains such a
+    /// conversion.
+    pub fn is_fallible(&self) -> bool {
+        self.nest().is_some() || self.conversion().is_some_and(|it| it.fallible)
+    }
+}
+
+/// The kind of value that the object stores, inside of the `Option` if it is wrapped in one.
+pub enum Value {
+    /// A value of the same type as in the subject.
+    Plain,
+    /// A nested object of this type, because of `nest`.
+    Nested(Box<Type>),
+    /// A value of another type, because of `as`.
+    Converted(Box<Conversion>),
+}
+
+/// The type of a field in the object, and the conversions between it and the type in the
+/// subject.
+pub struct Conversion {
+    /// The type of the field in the object.
+    pub Object: Type,
+    /// The function that converts the value of the subject into that of the object.
+    pub downgrade: Bounded<Expr>,
+    /// The function that converts the value of the object into that of the subject.
+    pub upgrade: Bounded<Expr>,
+    /// Whether `upgrade` returns a `Result`.
+    pub fallible: bool,
+}
+
+/// How upgrading fills a field for which the object has no value.
+pub enum DefaultValue {
+    /// With the result of this function, which is the `default` of the field.
+    Field(Bounded<Expr>),
+    /// With the value of the same field in the subject that the `default` of the struct
+    /// returns.
+    Struct,
+}
+
+/// What [`FieldIr::new`] has to know about the struct in order to read a field.
+pub struct Context<'c> {
+    pub krate: &'c Crate,
+    pub ownership: &'c Ownership,
+    /// Whether the struct has the option `partial`. Only then can fields be skipped.
+    pub partial: bool,
+    /// Whether the object implements `Upgrade`, which it does unless there is `partial` without
+    /// `upgradable`.
+    pub upgradable: bool,
+    /// Whether the struct has the option `default`.
+    pub has_default: bool,
+    /// Whether the annotated struct is the subject or the object.
+    pub side: Side,
+}
+
+impl FieldIr {
+    /// Reads the options of `field`, and returns the result together with the declaration of
+    /// the field in the object.
+    ///
+    /// `index` is the position of the field in the subject. `position` is its position in the
+    /// object, which is different if there are skipped fields in front of it. If the field
+    /// itself is skipped, `position` and the returned declaration have no meaning.
+    pub fn new(
+        mut field: Field,
+        index: usize,
+        position: usize,
+        context: &Context<'_>,
+    ) -> Result<(Self, Field)> {
+        let args = FieldArgs::from_attributes(&field.attrs)?;
+        let span = field
+            .attrs
+            .iter()
+            .filter(|attr| is_own(attr))
+            .map(|attr| attr.bracket_token.span.span())
+            .reduce(|span, other| span.join(other).unwrap_or(span))
+            .unwrap_or_else(|| {
+                let span = field.ty.span();
+                field.ident.as_ref().map_or(span, |ident| {
+                    span.join(ident.span()).unwrap_or(ident.span())
+                })
+            });
+        span!(span);
+
+        let member = {
+            let [mut subject, mut object] = [index, position].map(|index| {
+                field.ident.clone().map(Member::from).unwrap_or_else(|| {
+                    Index {
+                        index: index as u32,
+                        span,
+                    }
+                    .into()
+                })
+            });
+            if let Some(name) = &args.general.name {
+                let Some(ident) = &field.ident else {
+                    return Err(Error::new(
+                        name.span(),
+                        "`name` attribute cannot be used on unnamed fields",
+                    ));
+                };
+                // `name` is the name of the field in the other struct, not in the annotated
+                // one.
+                let ident = format::<Ident>(name, ident)?;
+                match context.side {
+                    Side::Subject => {
+                        object = ident.clone().into();
+                        field.ident = Some(ident);
+                    }
+                    Side::Object => subject = ident.into(),
+                }
+            }
+            Sides { subject, object }
+        };
+
+        let skip = args.skip.is_present();
+        if skip && !context.partial {
+            return Err(Error::new(
+                args.skip.span(),
+                "`skip` attribute is only allowed when `partial` is specified",
+            ));
+        }
+        let wrapped = !args.flatten.is_present();
+        // The type that the user has declared, without the `Option` around it. Such an `Option`
+        // is only there if the annotated struct is the object, because the user then declares
+        // its fields as `Option<Value>`.
+        let Declared = match context.side {
+            Side::Object if wrapped && !skip => {
+                let (Type, krate) = (&field.ty, &context.krate);
+                pq! { <#Type as #krate::__private::Optional>::Value }
+            }
+            _ => field.ty.clone(),
+        };
+        // `nest` and `as` are the type of the field in the other struct.
+        let Nest = match args.nest {
+            Some(Nest) => Some(Type::Path(Nest.parse()?)),
+            None => None,
+        };
+        let Converted = args.r#as.map(TypeArg::parse).transpose()?;
+        let Sides {
+            subject: Type,
+            object: Object,
+        } = context.side.place(
+            Declared.clone(),
+            match Nest.as_ref().or(Converted.as_ref()) {
+                Some(Written) => Written.clone(),
+                None => Declared,
+            },
+        );
+        // From here on, `field` is changed into the declaration of the field in the object. If
+        // the annotated struct is the object, its type is already correct.
+        if context.side == Side::Subject {
+            field.ty = if wrapped {
+                pq! { Option<#Object> }
+            } else {
+                Object.clone()
+            };
+        }
+        let traits = Traits {
+            krate: context.krate.clone(),
+            index,
+            span,
+        };
+        let value = match (Nest, Converted) {
+            (Some(_), _) => Value::Nested(Box::new(Object)),
+            // If `with` does not contain a function for a direction, the conversion uses
+            // `From`, or `TryFrom` for a `try_from` without a value.
+            (None, Some(_)) => {
+                let with = args.with.map(KeyedValue::into_inner).unwrap_or_default();
+                // `from` and `try_from` return the type of the annotated field, and `into` and
+                // `try_into` return that of the other struct. `place` turns this into the
+                // functions that return the type in the subject and the type in the object.
+                let side = context.side;
+                let fallible = side.place(with.try_from, with.try_into);
+                // A function that returns the type in the object is for downgrading, which
+                // cannot fail.
+                if let Some(rejected) = fallible.object {
+                    return Err(Error::new(
+                        rejected.span(),
+                        format!(
+                            "`{}` would make downgrading fallible; \
+                             only the conversion into the subject can fail",
+                            side.place("try_from", "try_into").object
+                        ),
+                    ));
+                }
+                let functions = side.place(with.from, with.into);
+                let (fallible, upgrade) = match fallible.subject {
+                    Some(function) => (true, function.into_inner().explicit()),
+                    None => (false, functions.subject),
+                };
+                Value::Converted(Box::new(Conversion {
+                    downgrade: functions.object.unwrap_or_else(|| {
+                        traits.bounded_function(
+                            &Object,
+                            pq! { ::core::convert::From<#Type> },
+                            "from",
+                        )
+                    }),
+                    upgrade: upgrade.unwrap_or_else(|| {
+                        let mut from = if fallible {
+                            let krate = &traits.krate;
+                            let mut from = traits.bounded_function(
+                                &Type,
+                                pq! { ::core::convert::TryFrom<#Object> },
+                                "try_from",
+                            );
+                            // The error becomes the `Box<dyn Error>` that `Error::Convert`
+                            // stores. The error type need not implement `Error`, as long as it
+                            // converts into the box.
+                            from.bounds.push(pq! { <#Type as ::core::convert::TryFrom<#Object>>::Error: ::core::convert::Into<#krate::__private::alloc::boxed::Box<dyn ::core::error::Error + ::core::marker::Send + ::core::marker::Sync + 'static>> });
+                            from
+                        } else {
+                            traits.bounded_function(
+                                &Type,
+                                pq! { ::core::convert::From<#Object> },
+                                "from",
+                            )
+                        };
+                        // If the object is borrowed, `value` is a reference. A function of the
+                        // user gets this reference, so that its result can borrow from the
+                        // object. `From` and `TryFrom` need the value itself, so clone it.
+                        if let Ownership::Borrowed { .. } = context.ownership {
+                            let clone = traits.bounded_function(
+                                &Object,
+                                pq! { ::core::clone::Clone },
+                                "clone",
+                            );
+                            from.bounds.extend(clone.bounds);
+                            let (convert, clone) = (from.code, clone.code);
+                            from.code = pq! { |value| #convert(#clone(value)) };
+                        }
+                        from
+                    }),
+                    fallible,
+                    Object,
+                }))
+            }
+            (None, None) => Value::Plain,
+        };
+        args.general.attrs.apply(&mut field.attrs);
+
+        Ok((
+            Self {
+                local: format_ident!(
+                    "v_{}",
+                    member.subject.to_string(),
+                    span = Span::mixed_site()
+                ),
+                member,
+                managed: (!skip).then_some(Managed { wrapped, value }),
+                default: match args.default {
+                    // Only upgrading uses the default.
+                    Some(default) if !context.upgradable => {
+                        return Err(Error::new(
+                            default.span(),
+                            "`default` requires `upgradable` when `partial` is specified",
+                        ));
+                    }
+                    // The object always has a value for a flattened field.
+                    None if !wrapped => None,
+                    None if context.has_default => Some(DefaultValue::Struct),
+                    None if !skip => None,
+                    // The object never has a value for a skipped field, so there must be a
+                    // default.
+                    default => Some(DefaultValue::Field(traits.default(
+                        &Type,
+                        default.map_or(Override::Inherit, KeyedValue::into_inner),
+                    ))),
+                },
+                Type,
+                traits,
+                visibility: field.vis.clone(),
+                span,
+            },
+            field,
+        ))
+    }
+}

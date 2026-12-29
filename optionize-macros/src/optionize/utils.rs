@@ -1,29 +1,15 @@
-use darling::{Error, Result};
-use proc_macro2::Ident;
+use proc_macro2::{Ident, Span, TokenStream};
+use quote::ToTokens;
 use syn::ext::IdentExt;
+use syn::parse::Parse;
 use syn::punctuated::Punctuated;
-use syn::{Attribute, LitStr, Meta, Token};
+use syn::{Attribute, LitStr, Meta, Result, Token};
 
-pub(super) fn format<Parsed: syn::parse::Parse>(pattern: &LitStr, ident: &Ident) -> Result<Parsed> {
-    let value = pattern.value().replace("{}", &ident.unraw().to_string());
-    LitStr::new(&value, pattern.span())
-        .parse()
-        .map_err(Error::from)
-}
-
-/// Whether an attribute deprecates its item, or allows or expects the
-/// `deprecated` lint on it.
-pub(super) fn is_deprecated(attr: &Attribute) -> bool {
-    let path = attr.path();
-    path.segments
-        .last()
-        .is_some_and(|s| s.ident == "deprecated")
-        || ((path.is_ident("allow") || path.is_ident("expect"))
-            && attr
-                .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
-                .is_ok_and(|lints| lints.iter().any(|lint| lint.path().is_ident("deprecated"))))
-}
-
+// Defines the macros `q!` and `pq!` for the rest of the block. They are `qs!` and `pqs!` with
+// the span `$span`.
+//
+// The inner macros have to contain a `$`, which a `macro_rules!` can only output if it gets it
+// as an argument. This is what `$_` is for.
 macro_rules! span {
     ($span:expr) => {
         $crate::optionize::utils::span!(@impl $span, $)
@@ -46,3 +32,45 @@ macro_rules! span {
 }
 
 pub(super) use span;
+
+/// Replaces each `{}` in `pattern` by `ident`, and parses the result.
+pub fn format<Parsed: Parse>(pattern: &LitStr, ident: &Ident) -> Result<Parsed> {
+    LitStr::new(
+        &pattern.value().replace("{}", &ident.unraw().to_string()),
+        pattern.span(),
+    )
+    .parse()
+}
+
+/// Generates a call of `function`, which the user has written in an option, with `argument`.
+///
+/// The generated code first assigns the function to a variable of the type `Signature`, a
+/// function pointer. This works for closures and for paths. It also tells the compiler the
+/// parameter types of a closure, which the user can thus omit.
+pub fn call(
+    span: Span,
+    function: impl ToTokens,
+    Signature: TokenStream,
+    argument: TokenStream,
+) -> TokenStream {
+    span!(span);
+    q! {
+        {
+            let function: #Signature = #function;
+            function(#argument)
+        }
+    }
+}
+
+/// Returns whether `attr` is `#[deprecated]`, `#[allow(deprecated)]`, or
+/// `#[expect(deprecated)]`.
+pub fn is_deprecated(attr: &Attribute) -> bool {
+    let path = attr.path();
+    path.segments
+        .last()
+        .is_some_and(|segment| segment.ident == "deprecated")
+        || ((path.is_ident("allow") || path.is_ident("expect"))
+            && attr
+                .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
+                .is_ok_and(|lints| lints.iter().any(|lint| lint.path().is_ident("deprecated"))))
+}

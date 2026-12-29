@@ -1,318 +1,186 @@
-//! The impls of the mapping. Each trait is a view of the [`Mapping`] whose `emit`
-//! writes its impls, and whose other methods write what each field adds to them.
+//! Generates the implementations. [`Mapping`] has one method for each trait.
 //!
-//! The generated code names its locals (`self`, `subject`, `errors`, ...) with
-//! the mixed-site spans of `q!`, which keeps them apart from the user's tokens.
+//! The generated functions have variables such as `subject` and `errors`. They cannot conflict
+//! with the code of the user inside of these functions, because `q!` gives them a mixed-site
+//! span: the compiler treats such a variable as different from one with the same name in the
+//! user's code.
 
+mod field;
 mod merge;
 mod patch;
 mod retain;
 mod upgrade;
 
-use darling::util::Override;
-use proc_macro2::{Span, TokenStream};
-use quote::ToTokens;
-use std::ops::Deref;
-use syn::{Generics, Type, WhereClause, WherePredicate};
+use proc_macro2::{Ident, Span, TokenStream};
+use syn::punctuated::Punctuated;
+use syn::{Generics, WhereClause, WherePredicate};
 
-use super::field::{Conversion, FieldIr, Managed, UpgradeConversion, Value};
-use super::mapping::Mapping;
+use super::mapping::{Mapping, Ownership, Value};
 use super::utils::span;
-
-macro_rules! views {
-    ($($(#[$attr:meta])* $name:ident,)*) => {$(
-        $(#[$attr])*
-        struct $name<'m>(&'m Mapping);
-
-        impl Deref for $name<'_> {
-            type Target = Mapping;
-
-            fn deref(&self) -> &Mapping {
-                self.0
-            }
-        }
-    )*};
-}
-
-views! {
-    /// `Schema` for the object and for the subject, with the hidden view they share.
-    Schema,
-    Retain,
-    Load,
-    Downgrade,
-    Optionize,
-    Merge,
-    /// `TryPatch`, with the hidden type that holds what staging produced.
-    TryPatch,
-    Patch,
-    Upgrade,
-}
-
-/// Every impl of the mapping.
-pub(super) fn impls(mapping: &Mapping) -> TokenStream {
-    [
-        Schema(mapping).emit(),
-        Retain(mapping).emit(),
-        Load(mapping).emit(),
-        Downgrade(mapping).emit(),
-        Optionize(mapping).emit(),
-        Merge(mapping).emit(),
-        TryPatch(mapping).emit(),
-        Patch(mapping).emit(),
-        Upgrade(mapping).emit(),
-    ]
-    .into_iter()
-    .collect()
-}
-
-/// What a failure is recorded as.
-#[derive(Clone, Copy)]
-enum Failure {
-    /// The errors of a nested object.
-    Nested,
-    /// The error of a fallible conversion.
-    Convert,
-}
+use field::FieldView;
 
 impl Mapping {
-    /// `impl Trait for Type`, written as `header`, declaring `generics`.
+    /// Generates the declarations of the structs, and all implementations. The latter are in a
+    /// `const _: () = { .. };`, so that the hidden structs for `TryPatch` and `Schema` are not
+    /// visible in the user's module.
+    pub fn emit(&self) -> TokenStream {
+        span!(self.span);
+        let impls = [
+            self.merge(),
+            self.try_patch(),
+            self.patch(),
+            self.load(),
+            self.retain(),
+            self.schema(),
+            self.upgrade(),
+            self.optionize(),
+            self.downgrade(),
+        ];
+        let declarations = &self.declarations;
+        let allow = self.allow_deprecated.then(|| q! { #[allow(deprecated)] });
+        q! {
+            #declarations
+            #allow
+            const _: () = { #(#impls)* };
+        }
+    }
+
+    /// Generates an implementation. `header` is the part `Trait for Type`.
     fn implement(
         &self,
         generics: &Generics,
         header: TokenStream,
-        where_clause: &WhereClause,
+        bounds: impl IntoIterator<Item = WherePredicate>,
         body: TokenStream,
     ) -> TokenStream {
         span!(self.span);
         let (impl_generics, _, _) = generics.split_for_impl();
+        let where_clause = self.where_clause(generics, bounds);
         q! {
             #[automatically_derived]
             impl #impl_generics #header #where_clause { #body }
         }
     }
 
-    /// The fields the object keeps, with how it keeps them.
-    fn managed(&self) -> impl Iterator<Item = (&FieldIr, &Managed)> {
-        self.fields
-            .iter()
-            .filter_map(|field| Some((field, field.managed()?)))
-    }
-
-    /// The bounds `bound` gives for every nested field and its object.
-    fn nested<'m, Bounds: IntoIterator<Item = WherePredicate>>(
-        &'m self,
-        bound: impl Fn(&FieldIr, &Type) -> Bounds + 'm,
-    ) -> impl Iterator<Item = WherePredicate> + 'm {
-        self.fields
-            .iter()
-            .filter_map(move |field| Some(bound(field, field.nest()?)))
-            .flatten()
-    }
-
-    /// The bounds that carry the fallible trait `name` with its `errors` to every
-    /// nested object.
-    fn propagate<'m>(
-        &'m self,
-        name: &'m str,
-        errors: &'m str,
-    ) -> impl Iterator<Item = WherePredicate> + 'm {
-        let krate = &self.krate;
-        self.nested(move |field, nest| {
-            let (ty, nest) = (&field.ty, self.receiver.through(nest));
-            let span = Span::mixed_site().located_at(field.span);
-            let (name, errors) = (
-                syn::Ident::new(name, span),
-                syn::Ident::new(errors, span),
-            );
+    /// Returns the where clause of `generics` with the bounds that all implementations have, and
+    /// the additional `bounds`. No bound is repeated.
+    fn where_clause(
+        &self,
+        generics: &Generics,
+        bounds: impl IntoIterator<Item = WherePredicate>,
+    ) -> WhereClause {
+        let common = self.managed().flat_map(|field| {
             span!(field.span);
-            [
-                pq! { #nest: #krate::#name<#ty> },
-                // Only the yielded errors are boxed; their collection may borrow.
-                pq! { <<#nest as #krate::#name<#ty>>::#errors as ::core::iter::IntoIterator>::Item: 'static },
-            ]
+            let (krate, Type) = (&self.krate, &field.Type);
+            match &field.managed.value {
+                Value::Nested(Nest) => vec![
+                    pq! { #Nest: #krate::Schema<#Type> },
+                    pq! { #Nest: #krate::Optionize<#Type> },
+                    pq! { #Nest: #krate::Merge<#Type> },
+                ],
+                Value::Converted(conversion) => {
+                    let mut bounds = conversion.downgrade.bounds.clone();
+                    // Only patching and upgrading require `TryFrom`, and `Clone` for a borrowed
+                    // object, which is the second bound. See `upgrade_bounds`.
+                    if !conversion.fallible {
+                        bounds.extend(conversion.upgrade.bounds.first().cloned());
+                    }
+                    bounds
+                }
+                Value::Plain => Vec::new(),
+            }
+        });
+        let mut where_clause = generics.where_clause.clone().unwrap_or(WhereClause {
+            where_token: Default::default(),
+            predicates: Punctuated::new(),
+        });
+        let predicates = &mut where_clause.predicates;
+        for bound in common.chain(bounds) {
+            if !predicates.iter().any(|known| *known == bound) {
+                predicates.push(bound);
+            }
+        }
+        where_clause
+    }
+
+    /// Returns all fields that are not skipped.
+    fn managed(&self) -> impl Iterator<Item = FieldView<'_>> {
+        self.fields.iter().filter_map(|field| {
+            Some(FieldView {
+                mapping: self,
+                field,
+                managed: field.managed.as_ref()?,
+            })
         })
     }
 
-    /// Records `error`, a failure of `field`, into `errors`.
-    fn record(&self, field: &FieldIr, failure: Failure, error: TokenStream) -> TokenStream {
-        let (krate, ty) = (&self.krate, &self.info);
-        let info = field.info(krate);
-        span!(field.span);
-        // `Into` rather than `Box::new` so an error type that is not itself
-        // `core::error::Error` still works when it converts into the boxed source,
-        // such as `anyhow::Error`.
-        let into = q! { ::core::convert::Into::into };
-        match failure {
-            Failure::Nested => q! {
-                errors.extend(::core::iter::IntoIterator::into_iter(#error).map(|error| #krate::Error::Nested {
-                    ty: #ty,
-                    field: #info,
-                    source: #into(error),
-                }));
-            },
-            Failure::Convert => q! {
-                errors.push(#krate::Error::Convert {
-                    ty: #ty,
-                    field: #info,
-                    source: #into(#error),
-                });
-            },
-        }
-    }
-
-    /// `Some` of what `call` returns, or `None` once its failure is recorded.
-    fn attempt(&self, field: &FieldIr, failure: Failure, call: TokenStream) -> TokenStream {
-        span!(field.span);
-        let record = self.record(field, failure, q! { error });
-        q! {
-            match #call {
-                ::core::result::Result::Ok(value) => Option::Some(value),
-                ::core::result::Result::Err(error) => {
-                    #record
-                    Option::None
+    /// Returns the bounds that are necessary to turn the values in the object into those of the
+    /// subject. For a converted field, these are the bounds of the conversion. For a field that
+    /// is neither converted nor nested, this is `Clone` if the object is borrowed, because the
+    /// value cannot be moved out of a reference.
+    fn upgrade_bounds(&self) -> impl Iterator<Item = WherePredicate> {
+        self.managed()
+            .flat_map(|field| match (&field.managed.value, &self.ownership) {
+                (Value::Converted(conversion), _) => conversion.upgrade.bounds.clone(),
+                (Value::Plain, Ownership::Borrowed { .. }) => {
+                    span!(field.span);
+                    let Type = &field.Type;
+                    vec![pq! { #Type: ::core::clone::Clone }]
                 }
-            }
-        }
+                _ => Vec::new(),
+            })
     }
 
-    /// `lets`, which record the failures of the fields into `errors`; then the
-    /// fallible locals unwrapped, or the return of those failures.
-    fn collect(&self, lets: impl Iterator<Item = TokenStream>) -> TokenStream {
-        let krate = &self.krate;
-        let fallible = self
-            .fields
-            .iter()
-            .filter(|field| field.fallible())
-            .map(|field| &field.local)
-            .collect::<Vec<_>>();
+    /// Returns bounds that require the trait `name` of every nested object, which is `TryPatch`
+    /// or `Upgrade`. `errors` is the name of the associated type for the errors of this trait.
+    fn fallible_bounds(&self, name: &str, errors: &str) -> impl Iterator<Item = WherePredicate> {
+        self.managed()
+            .filter_map(move |field| {
+                let Nest = self.ownership.apply_to_type(field.managed.nest()?);
+                span!(field.span);
+                let [Trait, Errors] = [name, errors]
+                    .map(|name| Ident::new(name, Span::mixed_site().located_at(field.span)));
+                let Trait = {
+                    let (krate, Type) = (&self.krate, &field.Type);
+                    q! { #krate::#Trait<#Type> }
+                };
+                Some([
+                    pq! { #Nest: #Trait },
+                    // The object stores each error of the nested object in a box, which
+                    // requires `'static`. The collection of the errors is not stored, so it may
+                    // borrow.
+                    pq! { <<#Nest as #Trait>::#Errors as ::core::iter::IntoIterator>::Item: 'static },
+                ])
+            })
+            .flatten()
+    }
+
+    /// Generates code that computes the values of all fields, and returns the errors of all of
+    /// them.
+    ///
+    /// `lets` contains one `let` statement for each field. If the field can fail, its variable
+    /// is an `Option`. After an error, it is `None`, and the error has been added to the
+    /// variable `errors`. The code after these statements returns `errors` if any of the
+    /// variables is `None`. Otherwise, it takes the values out of the `Option`s.
+    fn collect_errors(&self, lets: impl Iterator<Item = TokenStream>) -> TokenStream {
         span!(self.span);
+        let fallible = self
+            .managed()
+            .filter(|field| field.managed.is_fallible())
+            .map(|FieldView { field, .. }| &field.local)
+            .collect::<Vec<_>>();
         if fallible.is_empty() {
             return q! { #(#lets)* };
         }
+        let krate = &self.krate;
         q! {
-            // Every field runs before returning, to report all failures.
+            // Return the errors only after all fields have been computed, to report all of
+            // them.
             let mut errors = #krate::ErrorCollection::default();
             #(#lets)*
             let (#(Option::Some(#fallible),)*) = (#(#fallible,)*) else {
                 return ::core::result::Result::Err(errors);
             };
-        }
-    }
-
-    /// The field read from the object and given to `present`; when the object
-    /// wraps it, only if it is there, with `absent` otherwise.
-    fn present(
-        &self,
-        field: &FieldIr,
-        wrapped: bool,
-        present: impl FnOnce(TokenStream) -> TokenStream,
-        absent: TokenStream,
-    ) -> TokenStream {
-        let place = self.receiver.read(field.span, &field.member.object);
-        if !wrapped {
-            return present(place);
-        }
-        span!(field.span);
-        let present = present(q! { value });
-        q! {
-            match #place {
-                Option::Some(value) => #present,
-                Option::None => #absent,
-            }
-        }
-    }
-
-    /// The subject's value of a field from the object's `value`: what
-    /// `nested(nest, value)` makes of a nested object, its conversion, or itself.
-    /// A nested object, and a conversion that can fail, give an `Option` that is
-    /// `None` once the failure is recorded.
-    fn lift(
-        &self,
-        field: &FieldIr,
-        managed: &Managed,
-        value: TokenStream,
-        nested: impl FnOnce(TokenStream, TokenStream) -> TokenStream,
-    ) -> TokenStream {
-        match &managed.value {
-            Value::Plain => self.receiver.take(field.span, value),
-            // A default callback can change a sibling's shared interior state, so a
-            // child can fail here after it validated. Collect its errors and let
-            // the other fields report theirs.
-            Value::Nested(nest) => {
-                let result = nested(self.receiver.through(nest), value);
-                self.attempt(field, Failure::Nested, result)
-            }
-            Value::Converted(conversion) => self.convert(field, conversion, value),
-        }
-    }
-
-    /// The object's `value` of a converted field as the subject's; an `Option`
-    /// when the conversion can fail.
-    fn convert(&self, field: &FieldIr, conversion: &Conversion, value: TokenStream) -> TokenStream {
-        let (ty, object, span) = (&field.ty, &conversion.object, field.span);
-        // A function borrows the value of a borrowed object, so the result may
-        // borrow from it, while the traits take it by value.
-        let from = self.receiver.through(object);
-        span!(span);
-        match &conversion.upgrade {
-            UpgradeConversion::Infallible(Some(function)) => {
-                call(span, function, q! { fn(#from) -> #ty }, value)
-            }
-            UpgradeConversion::Infallible(None) => {
-                let value = self.receiver.take(span, value);
-                q! { ::core::convert::Into::into(#value) }
-            }
-            // The error type is inferred from the function; recording it checks
-            // its bounds.
-            UpgradeConversion::Fallible(Override::Explicit(function)) => {
-                let signature = q! { fn(#from) -> ::core::result::Result<#ty, _> };
-                self.attempt(
-                    field,
-                    Failure::Convert,
-                    call(span, function, signature, value),
-                )
-            }
-            UpgradeConversion::Fallible(Override::Inherit) => {
-                let value = self.receiver.take(span, value);
-                let tried = q! { <#ty as ::core::convert::TryFrom<#object>>::try_from(#value) };
-                self.attempt(field, Failure::Convert, tried)
-            }
-        }
-    }
-
-    /// Writes `value` into the field of `subject`, or hands it to the function
-    /// `nested(nest)` names for a nested object.
-    fn assign(
-        &self,
-        field: &FieldIr,
-        value: TokenStream,
-        nested: impl FnOnce(TokenStream) -> TokenStream,
-    ) -> TokenStream {
-        let member = &field.member.subject;
-        span!(field.span);
-        match field.nest() {
-            Some(nest) => {
-                let function = nested(self.receiver.through(nest));
-                q! { #function(#value, &mut subject.#member); }
-            }
-            None => q! { subject.#member = #value; },
-        }
-    }
-}
-
-/// `function` applied to `argument`. Coercing it to a function pointer of
-/// `signature` gives an untyped closure parameter its type, and accepts a path.
-fn call(
-    span: Span,
-    function: impl ToTokens,
-    signature: TokenStream,
-    argument: TokenStream,
-) -> TokenStream {
-    span!(span);
-    q! {
-        {
-            let function: #signature = #function;
-            function(#argument)
         }
     }
 }

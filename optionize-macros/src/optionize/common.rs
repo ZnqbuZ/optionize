@@ -10,7 +10,8 @@ use proc_macro_crate::{FoundCrate, crate_name};
 use proc_macro2::TokenStream;
 use quote::{ToTokens, format_ident};
 use syn::ext::IdentExt;
-use syn::{Attribute, Member, Path, parse_quote};
+use syn::parse::Parse;
+use syn::{Attribute, Error, Expr, Member, Path, Result, WherePredicate, parse_quote, parse2};
 
 use super::NAME;
 
@@ -37,6 +38,38 @@ macro_rules! pqs {
 }
 
 pub(crate) use pqs;
+
+/// Collects errors, so that the user sees all of them at once.
+///
+/// darling has an `Accumulator` for this, but only for its own errors. If an error of syn is
+/// converted into one of those, it loses the end of its span and every message except the
+/// first.
+#[derive(Default)]
+pub struct Errors(Option<Error>);
+
+impl Errors {
+    pub fn push(&mut self, error: impl Into<Error>) {
+        let error = error.into();
+        match &mut self.0 {
+            Some(errors) => errors.combine(error),
+            None => self.0 = Some(error),
+        }
+    }
+
+    /// Returns the value of `result`. If it is an error, adds that to the others and returns
+    /// `None`.
+    pub fn handle<T>(&mut self, result: std::result::Result<T, impl Into<Error>>) -> Option<T> {
+        result.map_err(|error| self.push(error)).ok()
+    }
+
+    /// Returns `value`, or all collected errors if there are any.
+    pub fn finish_with<T>(self, value: T) -> Result<T> {
+        match self.0 {
+            Some(errors) => Err(errors),
+            None => Ok(value),
+        }
+    }
+}
 
 /// The path by which generated code refers to the runtime crate.
 #[derive(Debug, Clone, FromMeta)]
@@ -71,6 +104,26 @@ impl ToTokens for Crate {
     fn to_tokens(&self, tokens: &mut TokenStream) {
         self.0.to_tokens(tokens);
     }
+}
+
+/// Parses `expr` again, as a `Parsed`.
+///
+/// darling provides the value of an option as an expression, even if it is meant to be
+/// something else, such as a type.
+pub fn reread<Parsed: Parse>(expr: &Expr) -> darling::Result<Parsed> {
+    match expr {
+        // If the value comes from a fragment of a `macro_rules!`, such as `$ty:ty`, it is in a
+        // group without visible delimiters.
+        Expr::Group(group) => reread(&group.expr),
+        _ => Ok(parse2(expr.to_token_stream())?),
+    }
+}
+
+/// Code for an option, together with the bounds that this code needs.
+#[derive(Debug)]
+pub struct Bounded<Code> {
+    pub bounds: Vec<WherePredicate>,
+    pub code: Code,
 }
 
 /// Whether `attr` is the attribute that configures the macros of this crate.

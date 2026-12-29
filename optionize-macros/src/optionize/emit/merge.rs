@@ -1,54 +1,53 @@
 use proc_macro2::TokenStream;
 
-use super::super::field::{FieldIr, Managed};
-use super::super::mapping::Types;
-use super::super::utils::span;
-use super::Merge;
+use crate::optionize::mapping::{Mapping, Types};
+use crate::optionize::utils::span;
 
-impl Merge<'_> {
-    pub(super) fn emit(&self) -> TokenStream {
-        span!(self.span);
+impl Mapping {
+    pub fn merge(&self) -> TokenStream {
         let krate = &self.krate;
+        let fields = self.managed().map(|field| {
+            span!(field.span);
+            let (Type, member) = (&field.Type, &field.member.object);
+            let merge = field.managed.nest().map(|Nest| {
+                field
+                    .traits
+                    .function(Nest, pq! { #krate::Merge<#Type> }, "merge")
+            });
+            match (field.managed.wrapped, merge) {
+                (true, Some(merge)) => q! {
+                    match (&mut self.#member, other.#member) {
+                        (Option::Some(this), Option::Some(other)) => #merge(this, other),
+                        (Option::None, Option::Some(other)) => self.#member = Option::Some(other),
+                        _ => {}
+                    }
+                },
+                (true, None) => q! {
+                    if Option::is_some(&other.#member) {
+                        self.#member = other.#member;
+                    }
+                },
+                (false, Some(merge)) => q! {
+                    #merge(&mut self.#member, other.#member);
+                },
+                (false, None) => q! {
+                    self.#member = other.#member;
+                },
+            }
+        });
+
+        span!(self.span);
         let Types {
-            subject, object, ..
+            Subject, Object, ..
         } = &self.types;
-        let fields = self
-            .managed()
-            .map(|(field, managed)| self.field(field, managed));
         self.implement(
             &self.params.base,
-            q! { #krate::Merge<#subject> for #object },
-            &self.bounds.common,
+            q! { #krate::Merge<#Subject> for #Object },
+            [],
             q! {
                 #[inline]
                 fn merge(&mut self, other: Self) { #(#fields)* }
             },
         )
-    }
-
-    fn field(&self, field: &FieldIr, managed: &Managed) -> TokenStream {
-        let (krate, ty) = (&self.krate, &field.ty);
-        let member = &field.member.object;
-        span!(field.span);
-        match (managed.wrapped, field.nest()) {
-            (true, Some(nest)) => q! {
-                match (&mut self.#member, other.#member) {
-                    (Option::Some(this), Option::Some(other)) => <#nest as #krate::Merge<#ty>>::merge(this, other),
-                    (Option::None, Option::Some(other)) => self.#member = Option::Some(other),
-                    _ => {}
-                }
-            },
-            (true, None) => q! {
-                if Option::is_some(&other.#member) {
-                    self.#member = other.#member;
-                }
-            },
-            (false, Some(nest)) => q! {
-                <#nest as #krate::Merge<#ty>>::merge(&mut self.#member, other.#member);
-            },
-            (false, None) => q! {
-                self.#member = other.#member;
-            },
-        }
     }
 }

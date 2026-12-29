@@ -1,33 +1,35 @@
-use darling::{Error, FromMeta, Result};
+use darling::FromMeta;
 use proc_macro2::Span;
 use syn::parse::{Parse, ParseStream, Parser};
 use syn::spanned::Spanned;
 use syn::token::{Bracket, Pound};
-use syn::{AttrStyle, Attribute, Lit, Meta, Path, Token};
+use syn::{AttrStyle, Attribute, Lit, Meta, Path, Result, Token};
 
-use super::common::is_own;
+use crate::optionize::common::is_own;
 
+/// One item in the list of `attrs(...)`.
 #[derive(Debug)]
-enum Item {
+enum AttributeItem {
+    /// `..`, which selects all original attributes.
     All,
+    /// `+path`, which selects the original attributes with this path.
     Include(Path),
+    /// `-path`, which excludes the original attributes with this path.
     Exclude(Path),
+    /// An attribute that is added.
     Attribute(Meta),
 }
 
-impl Parse for Item {
-    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+impl Parse for AttributeItem {
+    fn parse(input: ParseStream<'_>) -> Result<Self> {
         if input.peek(Token![..]) {
             input.parse::<Token![..]>()?;
             Ok(Self::All)
         } else if input.peek(Token![+]) || input.peek(Token![-]) {
-            let include = if input.peek(Token![+]) {
-                input.parse::<Token![+]>()?;
-                true
-            } else {
+            let include = input.parse::<Option<Token![+]>>()?.is_some();
+            if !include {
                 input.parse::<Token![-]>()?;
-                false
-            };
+            }
             let path = input.call(Path::parse_mod_style)?;
             if !input.is_empty() && !input.peek(Token![,]) {
                 return Err(input.error("attribute selectors accept only a path"));
@@ -45,21 +47,23 @@ impl Parse for Item {
 
 #[derive(Debug)]
 struct AttributeList {
-    items: Vec<Item>,
+    items: Vec<AttributeItem>,
     span: Span,
 }
 
 impl FromMeta for AttributeList {
-    fn from_meta(meta: &Meta) -> Result<Self> {
+    fn from_meta(meta: &Meta) -> darling::Result<Self> {
         (match meta {
             Meta::List(meta) => {
-                let mut errors = Error::accumulator();
+                let mut errors = darling::Error::accumulator();
                 let attributes = (|input: ParseStream<'_>| {
                     let mut attributes = Vec::new();
                     while !input.is_empty() {
                         if input.peek(Lit) {
-                            let literal = input.parse::<Lit>()?;
-                            errors.push(Error::unsupported_format("literal").with_span(&literal));
+                            errors.push(
+                                darling::Error::unsupported_format("literal")
+                                    .with_span(&input.parse::<Lit>()?),
+                            );
                         } else {
                             attributes.push(input.parse()?);
                         }
@@ -73,7 +77,9 @@ impl FromMeta for AttributeList {
                     })
                 })
                 .parse2(meta.tokens.clone());
-                errors.finish_with(attributes)?.map_err(Error::from)
+                errors
+                    .finish_with(attributes)?
+                    .map_err(darling::Error::from)
             }
             Meta::Path(_) => Self::from_word(),
             Meta::NameValue(meta) => Self::from_expr(&meta.value),
@@ -82,46 +88,53 @@ impl FromMeta for AttributeList {
     }
 }
 
+/// All lists `attrs(...)` that the user has written for one struct or field. Several lists have
+/// the same effect as a single one with all of their items.
 #[derive(Debug, Default, FromMeta)]
 #[darling(default)]
-pub(super) struct Attributes {
+pub struct AttributeArgs {
     #[darling(rename = "attrs", multiple)]
-    attributes: Vec<AttributeList>,
+    lists: Vec<AttributeList>,
 }
 
-impl Attributes {
-    pub(super) fn span(&self) -> Option<Span> {
-        self.attributes
+impl AttributeArgs {
+    pub fn span(&self) -> Option<Span> {
+        self.lists
             .iter()
-            .map(|attributes| attributes.span)
+            .map(|list| list.span)
             .reduce(|span, other| span.join(other).unwrap_or(other))
     }
 
-    pub(super) fn patch(self, attrs: &mut Vec<Attribute>) {
-        let mut all = self.attributes.is_empty();
+    /// Turns `attrs`, the attributes of the original struct or field, into those of the
+    /// generated one: removes the ones that the lists do not select, and adds the ones that the
+    /// lists contain.
+    ///
+    /// Without any list, all attributes are kept. `#[optionize(...)]` is always removed.
+    pub fn apply(&self, attrs: &mut Vec<Attribute>) {
+        let mut all = self.lists.is_empty();
         let mut include = Vec::new();
         let mut exclude = Vec::new();
         let mut added = Vec::new();
-        for item in self.attributes.into_iter().flat_map(|list| list.items) {
+        for item in self.lists.iter().flat_map(|list| &list.items) {
             match item {
-                Item::All => all = true,
-                Item::Include(path) => include.push(path),
-                Item::Exclude(path) => exclude.push(path),
-                Item::Attribute(meta) => {
+                AttributeItem::All => all = true,
+                AttributeItem::Include(path) => include.push(path),
+                AttributeItem::Exclude(path) => exclude.push(path),
+                AttributeItem::Attribute(meta) => {
                     let span = meta.span();
                     added.push(Attribute {
                         pound_token: Pound(span),
                         style: AttrStyle::Outer,
                         bracket_token: Bracket(span),
-                        meta,
+                        meta: meta.clone(),
                     });
                 }
             }
         }
         attrs.retain(|attr| {
             !is_own(attr)
-                && (all || include.contains(attr.path()))
-                && !exclude.contains(attr.path())
+                && (all || include.contains(&attr.path()))
+                && !exclude.contains(&attr.path())
         });
         attrs.extend(added);
     }
@@ -137,9 +150,9 @@ mod tests {
 
     fn patch(original: TokenStream, options: TokenStream) -> TokenStream {
         let mut attrs = Attribute::parse_outer.parse2(original).unwrap();
-        Attributes::from_list(&NestedMeta::parse_meta_list(options).unwrap())
+        AttributeArgs::from_list(&NestedMeta::parse_meta_list(options).unwrap())
             .unwrap()
-            .patch(&mut attrs);
+            .apply(&mut attrs);
         quote!(#(#attrs)*)
     }
 
@@ -255,18 +268,19 @@ mod tests {
             quote!(attrs(...)),
         ] {
             assert!(
-                Attributes::from_list(&NestedMeta::parse_meta_list(options.clone()).unwrap())
+                AttributeArgs::from_list(&NestedMeta::parse_meta_list(options.clone()).unwrap())
                     .is_err(),
                 "accepted {options}"
             );
         }
-        let errors =
-            Attributes::from_list(&NestedMeta::parse_meta_list(quote!(attrs("first", 2))).unwrap())
-                .unwrap_err()
-                .flatten()
-                .into_iter()
-                .map(|error| error.to_string())
-                .collect::<Vec<_>>();
+        let errors = AttributeArgs::from_list(
+            &NestedMeta::parse_meta_list(quote!(attrs("first", 2))).unwrap(),
+        )
+        .unwrap_err()
+        .flatten()
+        .into_iter()
+        .map(|error| error.to_string())
+        .collect::<Vec<_>>();
         assert_eq!(errors.len(), 2);
         assert!(errors.iter().all(|error| error.contains("literal")));
     }

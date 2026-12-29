@@ -12,44 +12,12 @@
 //! change without a difference. Spans are not compared; `check-diagnostics.py`
 //! covers them.
 
-use proc_macro2::TokenStream;
 use quote::{ToTokens, quote};
 use std::fs;
 use std::path::PathBuf;
 use syn::{Expr, Item, Stmt};
 
-use super::super::common::Crate;
-use super::super::parse;
-
-fn render(input: TokenStream) -> String {
-    let output = parse(Crate::default(), input).expect("the input expands");
-    let file = syn::parse2::<syn::File>(output).expect("the expansion is a file");
-    let mut lines = Vec::new();
-    for item in file.items {
-        match item {
-            Item::Const(item) if item.ident == "_" => {
-                let Expr::Block(block) = *item.expr else {
-                    unreachable!("the impls are wrapped in a block");
-                };
-                let mut inner = block
-                    .block
-                    .stmts
-                    .iter()
-                    .map(|stmt| match stmt {
-                        Stmt::Item(item) => item.to_token_stream().to_string(),
-                        _ => unreachable!("the block holds only items"),
-                    })
-                    .collect::<Vec<_>>();
-                inner.sort();
-                let attrs = &item.attrs;
-                lines.push(quote!(#(#attrs)* const _).to_string());
-                lines.extend(inner);
-            }
-            item => lines.push(item.to_token_stream().to_string()),
-        }
-    }
-    lines.join("\n\n") + "\n"
-}
+use super::parse;
 
 #[test]
 #[ignore = "writes snapshots for a manual diff; set OPTIONIZE_SNAPSHOTS"]
@@ -239,6 +207,33 @@ fn snapshots() {
         ),
     ];
     for (name, input) in inputs {
-        fs::write(directory.join(format!("{name}.rs")), render(input)).unwrap();
+        let output = parse(input).expect("the input expands");
+        let file = syn::parse2::<syn::File>(output).expect("the expansion is a file");
+        let mut lines = Vec::new();
+        for item in file.items {
+            match item {
+                Item::Const(item) if item.ident == "_" => {
+                    let Expr::Block(block) = *item.expr else {
+                        unreachable!("the impls are wrapped in a block");
+                    };
+                    let mut inner = block
+                        .block
+                        .stmts
+                        .iter()
+                        .map(|stmt| match stmt {
+                            Stmt::Item(item) => item.to_token_stream().to_string(),
+                            _ => unreachable!("the block holds only items"),
+                        })
+                        .collect::<Vec<_>>();
+                    inner.sort();
+                    let attrs = &item.attrs;
+                    lines.push(quote!(#(#attrs)* const _).to_string());
+                    lines.extend(inner);
+                }
+                item => lines.push(item.to_token_stream().to_string()),
+            }
+        }
+        let path = directory.join(format!("{name}.rs"));
+        fs::write(path, lines.join("\n\n") + "\n").unwrap();
     }
 }

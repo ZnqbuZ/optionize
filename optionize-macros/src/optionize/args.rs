@@ -1,279 +1,90 @@
+mod attrs;
+mod values;
+
 use darling::util::{Flag, Override};
-use darling::{Error, FromAttributes, FromMeta, Result};
-use proc_macro2::{Ident, Span, TokenStream};
-use quote::ToTokens;
-use std::ops::Deref;
-use syn::parse::{Parse, ParseStream};
+use darling::{FromAttributes, FromMeta};
+use proc_macro2::Ident;
 use syn::spanned::Spanned;
-use syn::{
-    Expr, ExprClosure, ExprLit, ExprPath, Lifetime, Lit, LitStr, Meta, Token, Type, TypePath,
-    parse2,
-};
+use syn::{Expr, LitStr, Type, TypePath};
 
-use super::attrs::Attributes;
-use super::common::Crate;
-use super::utils::format;
+use super::common::{Bounded, Crate};
 
-/// A value with the span of the key that introduced it: `default` in
-/// `default = ...`, or `marked` in `marked(...)`.
-///
-/// darling's `SpannedValue` spans the value or the list contents instead, so
-/// errors about the whole option would point inside it.
-#[derive(Debug)]
-pub(super) struct Keyed<T> {
-    value: T,
-    span: Span,
-}
-
-impl<T> Deref for Keyed<T> {
-    type Target = T;
-
-    fn deref(&self) -> &T {
-        &self.value
-    }
-}
-
-impl<T> Keyed<T> {
-    pub(super) fn span(&self) -> Span {
-        self.span
-    }
-
-    pub(super) fn into_inner(self) -> T {
-        self.value
-    }
-}
-
-impl<T: FromMeta> FromMeta for Keyed<T> {
-    fn from_meta(meta: &Meta) -> Result<Self> {
-        Ok(Self {
-            value: T::from_meta(meta)?,
-            span: meta.path().span(),
-        })
-    }
-}
+pub use attrs::AttributeArgs;
+pub use values::{KeyedValue, TypeArg};
 
 #[derive(Debug, Default, FromMeta)]
 #[darling(default)]
-pub(super) struct OptionizedArgs {
+pub struct OptionizedArgs {
     #[darling(rename = "crate")]
-    pub(super) krate: Option<Crate>,
+    pub krate: Option<Crate>,
 }
 
+/// The options that both a struct and a field can have.
 #[derive(Debug, Default, FromMeta)]
 #[darling(default)]
-pub(super) struct GeneralArgs {
-    pub(super) name: Option<LitStr>,
+pub struct GeneralArgs {
+    pub name: Option<LitStr>,
     #[darling(flatten)]
-    pub(super) attrs: Attributes,
-}
-
-impl GeneralArgs {
-    fn is_some(&self) -> bool {
-        self.name.is_some() || self.attrs.span().is_some()
-    }
+    pub attrs: AttributeArgs,
 }
 
 #[derive(Debug, Default, FromMeta)]
 #[darling(default)]
-pub(super) struct MarkedArgs {
-    pub(super) name: Option<Ident>,
+pub struct MarkedArgs {
+    pub name: Option<Ident>,
     #[darling(flatten)]
-    pub(super) attrs: Attributes,
+    pub attrs: AttributeArgs,
 }
 
+/// The options in `partial(...)`.
 #[derive(Debug, Default, FromMeta)]
 #[darling(default)]
-pub(super) struct PartialArgs {
-    pub(super) upgradable: Flag,
-    pub(super) marked: Option<Keyed<Override<MarkedArgs>>>,
-}
-
-/// A type written directly or as a string, read with the `Parsed` grammar.
-#[derive(Debug)]
-pub(super) enum TypeArg<Parsed = TypePath> {
-    Str(LitStr),
-    Direct(Parsed),
-}
-
-impl<Parsed: Parse> FromMeta for TypeArg<Parsed> {
-    fn from_expr(expr: &Expr) -> Result<Self> {
-        match expr {
-            Expr::Lit(ExprLit {
-                lit: Lit::Str(value),
-                ..
-            }) => Ok(Self::Str(value.clone())),
-            Expr::Group(group) => Self::from_expr(&group.expr),
-            // Attribute values parse as expressions; read their tokens again
-            // with the grammar this argument expects.
-            _ => parse2(expr.to_token_stream())
-                .map(Self::Direct)
-                .map_err(Error::from),
-        }
-    }
-}
-
-impl<Parsed: ToTokens> ToTokens for TypeArg<Parsed> {
-    fn to_tokens(&self, tokens: &mut TokenStream) {
-        match self {
-            Self::Str(value) => value.to_tokens(tokens),
-            Self::Direct(parsed) => parsed.to_tokens(tokens),
-        }
-    }
-}
-
-impl<Parsed: Parse> TypeArg<Parsed> {
-    pub(super) fn parse(self) -> Result<Parsed> {
-        match self {
-            Self::Str(value) => value.parse().map_err(Error::from),
-            Self::Direct(parsed) => Ok(parsed),
-        }
-    }
-
-    pub(super) fn format(self, ident: &Ident) -> Result<Parsed> {
-        match self {
-            Self::Str(pattern) => format(&pattern, ident),
-            Self::Direct(parsed) => Ok(parsed),
-        }
-    }
-}
-
-/// A `T` that may be borrowed: `T`, `&T`, or `&'lifetime T`. A borrowed object
-/// implements the conversion traits on `&Object` instead of `Object`.
-#[derive(Debug)]
-pub(super) struct Borrowed<T> {
-    /// The `&` and the lifetime written after it, if any.
-    pub(super) borrow: Option<(syn::token::And, Option<Lifetime>)>,
-    pub(super) inner: T,
-}
-
-impl<T: Parse> Parse for Borrowed<T> {
-    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
-        let borrow = if let Some(and) = input.parse::<Option<Token![&]>>()? {
-            if let Some(mutable) = input.parse::<Option<Token![mut]>>()? {
-                return Err(syn::Error::new(
-                    mutable.span,
-                    "a borrowed object cannot be mutable",
-                ));
-            }
-            Some((and, input.parse()?))
-        } else {
-            None
-        };
-        Ok(Self {
-            borrow,
-            inner: input.parse()?,
-        })
-    }
-}
-
-impl<T: ToTokens> ToTokens for Borrowed<T> {
-    fn to_tokens(&self, tokens: &mut TokenStream) {
-        if let Some((and, lifetime)) = &self.borrow {
-            and.to_tokens(tokens);
-            lifetime.to_tokens(tokens);
-        }
-        self.inner.to_tokens(tokens);
-    }
-}
-
-/// A function written after `from`, `into`, `try_from`, `try_into`, or `default`.
-///
-/// Only two shapes are accepted, and the leading token decides which one: a
-/// closure with exactly one parameter or a function path. Any other expression
-/// is a syntax error at the point where the value starts, which keeps closure
-/// modifiers (`async`, `move`, `const`, `for<...>`) out of the grammar rather
-/// than giving each one a diagnostic.
-#[derive(Debug)]
-pub(super) enum FunctionArg {
-    /// A non-capturing closure, coerced to a function pointer.
-    Closure(ExprClosure),
-    /// A function called through a function pointer.
-    Function(ExprPath),
-}
-
-impl Parse for FunctionArg {
-    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
-        if !input.peek(Token![|]) {
-            return Ok(Self::Function(input.parse()?));
-        }
-        let closure = input.parse::<ExprClosure>()?;
-        if closure.inputs.len() != 1 {
-            // With at least one parameter the diagnostic points at the
-            // parameter list; `|| ...` has none, so the closure itself is
-            // highlighted.
-            let span = if closure.inputs.is_empty() {
-                closure.span()
-            } else {
-                closure.inputs.span()
-            };
-            return Err(syn::Error::new(
-                span,
-                "closure must take exactly one parameter",
-            ));
-        }
-        Ok(Self::Closure(closure))
-    }
-}
-
-impl FromMeta for FunctionArg {
-    fn from_expr(expr: &Expr) -> Result<Self> {
-        match expr {
-            // The contents of a string must satisfy the same grammar.
-            Expr::Lit(ExprLit {
-                lit: Lit::Str(value),
-                ..
-            }) => Ok(value.parse()?),
-            // Invisible groups appear when the attribute is forwarded through
-            // a `macro_rules!` fragment.
-            Expr::Group(group) => Self::from_expr(&group.expr),
-            _ => Ok(parse2(expr.to_token_stream())?),
-        }
-    }
-}
-
-impl ToTokens for FunctionArg {
-    fn to_tokens(&self, tokens: &mut TokenStream) {
-        match self {
-            Self::Closure(closure) => closure.to_tokens(tokens),
-            Self::Function(path) => path.to_tokens(tokens),
-        }
-    }
+pub struct PartialArgs {
+    pub upgradable: Flag,
+    pub marked: Option<KeyedValue<Override<MarkedArgs>>>,
 }
 
 #[derive(Debug, Default, FromAttributes)]
-#[darling(default, attributes(optionize), and_then = "Self::finalize")]
-pub(super) struct StructArgs {
+#[darling(default, attributes(optionize), and_then = Self::check)]
+pub struct StructArgs {
     #[darling(flatten)]
-    pub(super) general: GeneralArgs,
-    pub(super) partial: Option<Keyed<Override<PartialArgs>>>,
-    pub(super) object: Option<TypeArg<Borrowed<TypePath>>>,
-    pub(super) subject: Option<TypeArg>,
-    pub(super) default: Option<Keyed<Override<FunctionArg>>>,
+    pub general: GeneralArgs,
+    pub partial: Option<KeyedValue<Override<PartialArgs>>>,
+    /// The type of the object. If it is a reference, such as `&Object` or `&'a Object`, the macro
+    /// implements `TryPatch`, `Patch`, and `Upgrade` for this reference instead of `Object`. The
+    /// same applies to `name`.
+    pub object: Option<TypeArg<Type>>,
+    pub subject: Option<TypeArg<TypePath>>,
+    pub default: Option<KeyedValue<Override<Bounded<Expr>>>>,
 }
 
 impl StructArgs {
-    fn finalize(self) -> Result<Self> {
-        let mut errors = Error::accumulator();
+    fn check(self) -> darling::Result<Self> {
+        let mut errors = darling::Error::accumulator();
 
-        if let (Some(subject), Some(object)) = (&self.subject, &self.object) {
-            let span = subject.span();
-            let span = span.join(object.span()).unwrap_or(span);
-            errors
-                .push(Error::custom("`subject` and `object` cannot be combined").with_span(&span));
+        if let (Some(Subject), Some(Object)) = (&self.subject, &self.object) {
+            errors.push(
+                darling::Error::custom("`subject` and `object` cannot be combined")
+                    .with_span(&Subject.span().join(Object.span()).unwrap_or(Subject.span())),
+            );
         }
 
         if self.object.is_some() || self.subject.is_some() {
             if let Some(name) = &self.general.name {
                 errors.push(
-                    Error::custom("`name` cannot be used when `object` or `subject` is specified")
-                        .with_span(name),
+                    darling::Error::custom(
+                        "`name` cannot be used when `object` or `subject` is specified",
+                    )
+                    .with_span(name),
                 );
             }
 
             if let Some(span) = self.general.attrs.span() {
                 errors.push(
-                    Error::custom("`attrs` cannot be used when `object` or `subject` is specified")
-                        .with_span(&span),
+                    darling::Error::custom(
+                        "`attrs` cannot be used when `object` or `subject` is specified",
+                    )
+                    .with_span(&span),
                 );
             }
         }
@@ -283,8 +94,10 @@ impl StructArgs {
             && let Override::Explicit(partial) = &**partial
             && let Some(marked) = &partial.marked
         {
+            // `marked` changes the declaration of the object, but with `object = ...`, the user
+            // has already declared it.
             errors.push(
-                Error::custom("`marked` cannot be used when `object` is specified")
+                darling::Error::custom("`marked` cannot be used when `object` is specified")
                     .with_span(&marked.span()),
             );
         }
@@ -294,8 +107,10 @@ impl StructArgs {
             && !matches!(&**partial, Override::Explicit(partial) if partial.upgradable.is_present())
         {
             errors.push(
-                Error::custom("`default` requires `upgradable` when `partial` is specified")
-                    .with_span(&default.span()),
+                darling::Error::custom(
+                    "`default` requires `upgradable` when `partial` is specified",
+                )
+                .with_span(&default.span()),
             );
         }
 
@@ -303,68 +118,74 @@ impl StructArgs {
     }
 }
 
-/// The functions that convert a field with `as`, relative to the annotated
-/// field: `from` converts the `as` type into the field's type, and `into`
-/// converts the field's type into the `as` type. The `try_` variants may fail;
-/// without a function, they use `TryFrom` on the field's type.
+/// The functions in `with(...)`, for a field with `as`.
+///
+/// `from` converts the `as` type into the type of the annotated field, and `into` converts the
+/// type of the field into the `as` type. `try_from` and `try_into` do the same, but return a
+/// `Result`; if no function is given for them, the conversion uses `TryFrom`.
 #[derive(Debug, Default, FromMeta)]
 #[darling(default)]
-pub(super) struct WithArgs {
-    pub(super) from: Option<FunctionArg>,
-    pub(super) into: Option<FunctionArg>,
-    pub(super) try_from: Option<Keyed<Override<FunctionArg>>>,
-    pub(super) try_into: Option<Keyed<Override<FunctionArg>>>,
+pub struct WithArgs {
+    pub from: Option<Bounded<Expr>>,
+    pub into: Option<Bounded<Expr>>,
+    pub try_from: Option<KeyedValue<Override<Bounded<Expr>>>>,
+    pub try_into: Option<KeyedValue<Override<Bounded<Expr>>>>,
 }
 
 #[derive(Debug, Default, FromAttributes)]
-#[darling(default, attributes(optionize), and_then = "Self::finalize")]
-pub(super) struct FieldArgs {
+#[darling(default, attributes(optionize), and_then = Self::check)]
+pub struct FieldArgs {
     #[darling(flatten)]
-    pub(super) general: GeneralArgs,
-    pub(super) flatten: Flag,
-    pub(super) nest: Option<TypeArg>,
+    pub general: GeneralArgs,
+    pub flatten: Flag,
+    pub nest: Option<TypeArg<TypePath>>,
     #[darling(rename = "as")]
-    pub(super) r#as: Option<TypeArg<Type>>,
-    pub(super) with: Option<Keyed<WithArgs>>,
-    pub(super) skip: Flag,
-    pub(super) default: Option<Keyed<Override<FunctionArg>>>,
+    pub r#as: Option<TypeArg<Type>>,
+    pub with: Option<KeyedValue<WithArgs>>,
+    pub skip: Flag,
+    pub default: Option<KeyedValue<Override<Bounded<Expr>>>>,
 }
 
 impl FieldArgs {
-    fn finalize(self) -> Result<Self> {
+    fn check(self) -> darling::Result<Self> {
         if self.skip.is_present()
-            && (self.general.is_some()
+            && (self.general.name.is_some()
+                || self.general.attrs.span().is_some()
                 || self.flatten.is_present()
                 || self.nest.is_some()
                 || self.r#as.is_some()
                 || self.with.is_some())
         {
-            // The other options are moot for a skipped field, so their
-            // combinations are not checked.
-            return Err(Error::custom("`skip` can only be combined with `default`")
-                .with_span(&self.skip.span()));
+            // `skip` rules out all of these options, so errors about how they are combined with
+            // each other would be pointless.
+            return Err(
+                darling::Error::custom("`skip` can only be combined with `default`")
+                    .with_span(&self.skip.span()),
+            );
         }
 
-        let mut errors = Error::accumulator();
+        let mut errors = darling::Error::accumulator();
 
         if self.flatten.is_present()
             && let Some(default) = &self.default
         {
             errors.push(
-                Error::custom("`default` cannot be used with `flatten`").with_span(&default.span()),
+                darling::Error::custom("`default` cannot be used with `flatten`")
+                    .with_span(&default.span()),
             );
         }
 
-        if let Some(convert) = &self.r#as
+        if let Some(Type) = &self.r#as
             && self.nest.is_some()
         {
-            errors
-                .push(Error::custom("`as` cannot be used with `nest`").with_span(&convert.span()));
+            errors.push(
+                darling::Error::custom("`as` cannot be used with `nest`").with_span(&Type.span()),
+            );
         }
 
         if let Some(with) = &self.with {
             if self.r#as.is_none() {
-                errors.push(Error::custom("`with` requires `as`").with_span(&with.span()));
+                errors.push(darling::Error::custom("`with` requires `as`").with_span(&with.span()));
             }
             if with.from.is_none()
                 && with.into.is_none()
@@ -372,18 +193,22 @@ impl FieldArgs {
                 && with.try_into.is_none()
             {
                 errors.push(
-                    Error::custom("`with` requires `from`, `into`, `try_from`, or `try_into`")
-                        .with_span(&with.span()),
+                    darling::Error::custom(
+                        "`with` requires `from`, `into`, `try_from`, or `try_into`",
+                    )
+                    .with_span(&with.span()),
                 );
             }
-            for (fallible, plain, keyed, conflicts) in [
+            for (fallible, plain, option, conflicts) in [
                 ("try_from", "from", &with.try_from, with.from.is_some()),
                 ("try_into", "into", &with.try_into, with.into.is_some()),
             ] {
-                if let (Some(keyed), true) = (keyed, conflicts) {
+                if let (Some(option), true) = (option, conflicts) {
                     errors.push(
-                        Error::custom(format!("`{fallible}` cannot be combined with `{plain}`"))
-                            .with_span(&keyed.span()),
+                        darling::Error::custom(format!(
+                            "`{fallible}` cannot be combined with `{plain}`"
+                        ))
+                        .with_span(&option.span()),
                     );
                 }
             }

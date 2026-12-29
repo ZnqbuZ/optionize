@@ -2,10 +2,13 @@ use super::*;
 
 mod snapshots;
 
+fn parse(input: TokenStream) -> Result<TokenStream> {
+    Mapping::new(&Crate::default(), input).map(|mapping| mapping.emit())
+}
+
 fn errors(input: TokenStream) -> Vec<String> {
-    parse(Crate::default(), input)
+    parse(input)
         .expect_err("invalid attributes must be rejected")
-        .flatten()
         .into_iter()
         .map(|error| error.to_string())
         .collect()
@@ -162,18 +165,15 @@ fn defaults_require_upgrading() {
         );
     }
 
-    let output = parse(
-        Crate::default(),
-        quote! {
-            #[optionize(partial(upgradable), default)]
-            struct Config {
-                #[optionize(default = |_| 1)]
-                value: u32,
-                #[optionize(skip, default)]
-                other: u32,
-            }
-        },
-    );
+    let output = parse(quote! {
+        #[optionize(partial(upgradable), default)]
+        struct Config {
+            #[optionize(default = |_| 1)]
+            value: u32,
+            #[optionize(skip, default)]
+            other: u32,
+        }
+    });
     assert!(output.is_ok());
 }
 
@@ -203,7 +203,7 @@ fn skip_rejects_combinations_with_other_field_options() {
 }
 
 #[test]
-fn defaults_reject_flattened_fields_and_the_legacy_skip_initializer() {
+fn defaults_reject_flattened_fields() {
     let messages = errors(quote! {
         struct Config {
             #[optionize(flatten, default)]
@@ -211,15 +211,17 @@ fn defaults_reject_flattened_fields_and_the_legacy_skip_initializer() {
         }
     });
     assert_eq!(messages, ["`default` cannot be used with `flatten`"]);
+}
 
+#[test]
+fn skip_accepts_no_options() {
     let messages = errors(quote! {
-        #[optionize(partial(upgradable))]
         struct Config {
             #[optionize(skip(upgrade = 7))]
             value: u32,
         }
     });
-    assert_eq!(messages, ["Unknown field: `upgrade` at skip"]);
+    assert_eq!(messages, ["Unknown field: `upgrade`"]);
 }
 
 #[test]
@@ -259,7 +261,7 @@ fn conversion_functions_are_closures_with_one_parameter_or_paths() {
         });
         assert_eq!(
             messages,
-            ["closure must take exactly one parameter at with/from"],
+            ["closure must take exactly one parameter"],
             "{function}"
         );
     }
@@ -271,21 +273,14 @@ fn conversion_functions_are_closures_with_one_parameter_or_paths() {
             }
         });
         assert_eq!(messages.len(), 1, "{function}: {messages:?}");
-        assert!(
-            messages[0].ends_with("at with/into"),
-            "{function}: {messages:?}"
-        );
     }
     // A string follows the same grammar.
-    parse(
-        Crate::default(),
-        quote! {
-            struct Config {
-                #[optionize(as = u64, with(from = "Duration::from_secs", into = "|timeout| timeout.as_secs()"))]
-                value: u32,
-            }
-        },
-    )
+    parse(quote! {
+        struct Config {
+            #[optionize(as = u64, with(from = "Duration::from_secs", into = "|timeout| timeout.as_secs()"))]
+            value: u32,
+        }
+    })
     .unwrap();
 }
 
@@ -312,7 +307,7 @@ fn default_callbacks_are_closures_with_one_parameter_or_paths() {
         for input in inputs(&callback) {
             assert_eq!(
                 errors(input),
-                ["closure must take exactly one parameter at default"],
+                ["closure must take exactly one parameter"],
                 "{callback}"
             );
         }
@@ -321,10 +316,6 @@ fn default_callbacks_are_closures_with_one_parameter_or_paths() {
         for input in inputs(&callback) {
             let messages = errors(input);
             assert_eq!(messages.len(), 1, "{callback}: {messages:?}");
-            assert!(
-                messages[0].ends_with("at default"),
-                "{callback}: {messages:?}"
-            );
         }
     }
 }
@@ -403,19 +394,25 @@ fn optionized_rejects_enums_and_unions() {
         ),
         quote!(union Config { value: u32 }),
     ] {
-        assert_eq!(errors(input), ["Optionize can only be derived for structs"]);
+        assert_eq!(
+            errors(input),
+            ["`optionized` can only be applied to structs"]
+        );
     }
 }
 
 #[test]
 fn only_objects_may_be_borrowed() {
-    // A reference selects a borrowed object, but not a subject or a nested type.
+    // `&` is allowed in front of an object, but not in front of a subject or a nested type.
     for (borrowed, accepted) in [
         (quote!(object = &Config), true),
         (quote!(object = "&'o Config"), true),
         (quote!(object = &mut Config), false),
         (quote!(object = "&mut Config"), false),
         (quote!(name = "&mut {}Raw"), false),
+        (quote!(object = &&Config), false),
+        (quote!(name = "&&{}Raw"), false),
+        (quote!(name = "&{}Raw<T>"), false),
         (quote!(subject = &Config), false),
     ] {
         let input = quote!(
@@ -424,11 +421,7 @@ fn only_objects_may_be_borrowed() {
                 value: u32,
             }
         );
-        assert_eq!(
-            parse(Crate::default(), input.clone()).is_ok(),
-            accepted,
-            "{input}"
-        );
+        assert_eq!(parse(input.clone()).is_ok(), accepted, "{input}");
     }
     let input = quote!(
         #[optionize(object = &mut Config)]
@@ -436,10 +429,7 @@ fn only_objects_may_be_borrowed() {
             value: u32,
         }
     );
-    assert_eq!(
-        errors(input),
-        ["a borrowed object cannot be mutable at object"]
-    );
+    assert_eq!(errors(input), ["a borrowed object cannot be mutable"]);
 }
 
 #[test]
@@ -473,12 +463,12 @@ fn type_arguments_reject_non_paths_and_malformed_strings() {
             ),
         ] {
             assert!(
-                parse(Crate::default(), input.clone()).is_err(),
+                parse(input.clone()).is_err(),
                 "accepted invalid path: {input}"
             );
         }
     }
-    // `as` accepts any type, so only values that are not types fail.
+    // `as` accepts every type, but not a value that is no type.
     for value in [
         quote!(123),
         quote!(false),
@@ -493,41 +483,54 @@ fn type_arguments_reject_non_paths_and_malformed_strings() {
             }
         );
         assert!(
-            parse(Crate::default(), input.clone()).is_err(),
+            parse(input.clone()).is_err(),
             "accepted invalid type: {input}"
         );
     }
 }
 
+/// Returns the text of `tokens` without spaces. Where the spaces are depends on how the tokens
+/// were created, so tests cannot compare them.
+fn compact(tokens: impl quote::ToTokens) -> String {
+    quote!(#tokens).to_string().replace(' ', "")
+}
+
+/// Returns the declaration of the object from the output of the macro. It is the last struct
+/// there, since the declaration of the subject comes before it.
+fn object(input: TokenStream) -> syn::ItemStruct {
+    let output = parse(input).unwrap();
+    let output = parse2::<syn::File>(output).unwrap();
+    let object = output.items.into_iter().rev().find_map(|item| match item {
+        syn::Item::Struct(item) => Some(item),
+        _ => None,
+    });
+    object.unwrap()
+}
+
+/// Returns the attributes of each field of `object`.
+fn field_attributes(object: &syn::ItemStruct) -> Vec<String> {
+    let attributes = object.fields.iter().map(|field| {
+        let attrs = &field.attrs;
+        compact(quote!(#(#attrs)*))
+    });
+    attributes.collect()
+}
+
 #[test]
 fn converted_fields_accept_any_type() {
-    for (value, expected) in [
+    for (Type, Expected) in [
         (quote!((u8, u16)), quote!(Option<(u8, u16)>)),
         (quote!([u8; 4]), quote!(Option<[u8; 4]>)),
         (quote!("&'static str"), quote!(Option<&'static str>)),
     ] {
-        let output = parse(
-            Crate::default(),
-            quote! {
-                struct Config {
-                    #[optionize(as = #value)]
-                    value: u32,
-                }
-            },
-        )
-        .unwrap();
-        let output = parse2::<syn::File>(output).unwrap();
-        let ty = output
-            .items
-            .iter()
-            .find_map(|item| match item {
-                syn::Item::Struct(item) if item.ident == "ConfigOptional" => {
-                    item.fields.iter().next().map(|field| &field.ty)
-                }
-                _ => None,
-            })
-            .unwrap();
-        assert_eq!(quote!(#ty).to_string(), expected.to_string());
+        let object = object(quote! {
+            struct Config {
+                #[optionize(as = #Type)]
+                value: u32,
+            }
+        });
+        let field = object.fields.iter().next().unwrap();
+        assert_eq!(compact(&field.ty), compact(Expected));
     }
 }
 
@@ -551,82 +554,62 @@ fn attributes_reject_unknown_options_and_literal_attribute_entries() {
     ] {
         assert_eq!(errors(input).len(), 1);
     }
-    let input = quote!(
-        struct Config;
-    );
-    let error =
-        proc(quote!(unknown), &input).expect_err("unknown macro arguments must be rejected");
-    assert!(error.to_string().contains("Unknown field"));
 }
 
 #[test]
-fn strip_keeps_everything_but_helper_attributes() {
-    let output = strip(&quote! {
-        #[optionize(name = "{}Patch")]
-        #[derive(Debug)]
-        struct Config {
-            #[optionize(flatten)]
-            #[doc = "kept"]
-            value: u32,
-        }
-    });
-    assert_eq!(
-        output.to_string(),
+fn invalid_arguments_leave_the_struct_without_helper_attributes() {
+    let output = proc(
+        quote!(unknown),
         quote! {
+            #[optionize(name = "{}Patch")]
+            #[derive(Debug)]
+            struct Config {
+                #[optionize(flatten)]
+                #[doc = "kept"]
+                value: u32,
+            }
+        },
+    );
+    let output = compact(output);
+    let error = output
+        .strip_prefix(&compact(quote! {
             #[derive(Debug)]
             struct Config {
                 #[doc = "kept"]
                 value: u32,
             }
-        }
-        .to_string()
-    );
+        }))
+        .expect(&output);
+    assert!(error.contains("Unknownfield:`unknown`"), "{error}");
 }
 
 #[test]
 fn attributes_accumulate_replacements_and_clear_inherited_field_attributes() {
-    let output = parse(
-        Crate::default(),
-        quote! {
-            #[optionize(attrs(derive(Clone)), attrs(doc = "generated"))]
-            #[derive(Debug)]
-            struct Config {
-                #[doc = "inherited"]
-                inherited: u32,
-                #[doc = "removed"]
-                #[optionize(attrs())]
-                cleared: u32,
-                #[doc = "original"]
-                #[optionize(attrs(doc = "first"), attrs(doc = "second"))]
-                replaced: u32,
-            }
-        },
-    )
-    .unwrap();
-    let output = parse2::<syn::File>(output).unwrap();
-    let object = output
-        .items
-        .iter()
-        .find_map(|item| match item {
-            syn::Item::Struct(item) if item.ident == "ConfigOptional" => Some(item),
-            _ => None,
-        })
-        .unwrap();
+    let object = object(quote! {
+        #[optionize(attrs(derive(Clone)), attrs(doc = "generated"))]
+        #[derive(Debug)]
+        struct Config {
+            #[doc = "inherited"]
+            inherited: u32,
+            #[doc = "removed"]
+            #[optionize(attrs())]
+            cleared: u32,
+            #[doc = "original"]
+            #[optionize(attrs(doc = "first"), attrs(doc = "second"))]
+            replaced: u32,
+        }
+    });
     let attrs = &object.attrs;
     assert_eq!(
-        quote!(#(#attrs)*).to_string(),
-        quote!(#[derive(Clone)] #[doc = "generated"]).to_string()
+        compact(quote!(#(#attrs)*)),
+        compact(quote!(#[derive(Clone)] #[doc = "generated"]))
     );
-    let mut fields = object.fields.iter();
-    let attrs = &fields.next().unwrap().attrs;
     assert_eq!(
-        quote!(#(#attrs)*).to_string(),
-        quote!(#[doc = "inherited"]).to_string()
-    );
-    assert!(fields.next().unwrap().attrs.is_empty());
-    let attrs = &fields.next().unwrap().attrs;
-    assert_eq!(
-        quote!(#(#attrs)*).to_string(),
-        quote!(#[doc = "first"] #[doc = "second"]).to_string()
+        field_attributes(&object),
+        [
+            compact(quote!(#[doc = "inherited"])),
+            String::new(),
+            compact(quote!(#[doc = "first"] #[doc = "second"])),
+        ]
     );
 }
