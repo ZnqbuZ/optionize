@@ -1,7 +1,39 @@
-//! `optionize` generates structs for partial configuration, updates, and builders.
+//! Typed patches: `#[optionized]` generates the partial counterpart of a struct, and the
+//! code that applies, merges, prunes, and completes it.
+//!
+//! ```rust
+//! use optionize::{optionized, Load, Retain, Upgrade};
+//!
+//! #[optionized]
+//! #[derive(Debug, PartialEq)]
+//! struct Config {
+//!     host: String,
+//!     port: u16,
+//!     label: Option<String>,
+//! }
+//!
+//! // Every field is an `Option`, and `None` leaves it alone.
+//! let mut patch = ConfigOptional {
+//!     host: Some("localhost".into()),
+//!     port: Some(9090),
+//!     label: None,
+//! };
+//!
+//! let mut config = Config { host: "localhost".into(), port: 80, label: Some("web".into()) };
+//! patch.retain(&config); // Keep only what changes something.
+//! assert_eq!(patch.host, None);
+//! config.load(patch);
+//! assert_eq!(config, Config { host: "localhost".into(), port: 9090, label: Some("web".into()) });
+//!
+//! // Only a patch that supplies every field becomes a complete value.
+//! let patch = ConfigOptional { host: Some("gateway".into()), port: None, label: Some(None) };
+//! let errors = patch.upgrade().unwrap_err();
+//! assert_eq!(errors[0].path().to_string(), "port");
+//! ```
+//!
 //! The complete struct is the **subject**; its partial representation is the
-//! **object**. By default, `#[optionized]` generates `SubjectOptional`, wrapping
-//! each field in `Option<Value>` and preserving the subject's visibility.
+//! **object**. By default, the object is called `SubjectOptional`, wraps each field in
+//! `Option<Value>`, and has the visibility of the subject.
 //! The library supports `no_std` with `alloc`.
 //!
 //! - [Applying, merging, and converting patches](#applying-merging-and-converting-patches)
