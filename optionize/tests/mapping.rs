@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use optionize::{Downgrade, Load, Merge, Retain, Upgrade, optionized};
 use optionize_test_models as models;
 
-/// The object representation of a [`Duration`] owned by the mapping crate.
+/// The type that represents a [`Duration`] in the object.
 #[derive(Debug, PartialEq)]
 struct Seconds(u64);
 

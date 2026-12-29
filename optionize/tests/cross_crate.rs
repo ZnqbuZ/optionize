@@ -80,7 +80,8 @@ fn external_objects_infer_the_only_subject() {
         label: Some(String::new()),
     };
 
-    // An unknown baseline also infers the mapping from the external Object alone.
+    // This baseline does not know any value. The call has no name of the subject or of the
+    // object, so the compiler has to infer both.
     assert!(patch.retain(&models::Single::default()));
     patch.validate().unwrap();
     let full = patch.upgrade().unwrap();
@@ -146,7 +147,7 @@ fn retain_infers_shared_object_mappings_from_the_baseline() {
 
     patch.value = Some(7);
     assert!(!trim(&mut patch, &NullableSubject { value: Some(7) }));
-    // This mapping flattens the field, so retaining keeps its stored value.
+    // The field is flattened in this mapping, so `retain` does not remove its value.
     assert_eq!(patch.value, Some(7));
 
     let baseline = models::Shared { value: Some(7) };

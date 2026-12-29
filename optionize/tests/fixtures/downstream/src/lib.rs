@@ -53,7 +53,8 @@ pub struct Config<'a, Data: Default> {
 #[derive(Debug, PartialEq)]
 pub struct Pair(pub u32, pub String);
 
-// The macro is written in Rust 2024, where `gen` is a keyword.
+// `gen` is a keyword in Rust 2024, the edition of the macro, but not in Rust 2021, the edition
+// of this crate.
 #[optionized]
 #[derive(Debug, PartialEq)]
 pub struct Snapshot {

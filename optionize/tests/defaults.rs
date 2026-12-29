@@ -349,7 +349,8 @@ mod shared_state {
                 .ok_or_else(|| vec![std::io::Error::other("missing value")])
         }
         fn upgrade(self) -> Result<u32, Self::UpgradeErrors> {
-            // Unlike `validate`, this sees the value a sibling's default changed.
+            // `validate` has already succeeded, but the default function of another field has
+            // changed the value since then.
             let value = self
                 .value
                 .get()
@@ -379,7 +380,8 @@ mod shared_state {
             enabled: None,
         };
         patch.validate().unwrap();
-        // The callback invalidates the nested object after validation passed.
+        // The function removes the value of the nested object, which has already been
+        // validated.
         let errors = patch.upgrade().err().unwrap();
         assert_eq!(errors.len(), 1);
         let Error::Nested { field, source, .. } = &errors[0] else {
@@ -434,11 +436,11 @@ fn struct_defaults_fill_fields_without_their_own() {
     .unwrap();
     assert_eq!(server.host, "localhost");
     assert_eq!(server.port, 1);
-    // The field's own default wins.
+    // This field has its own default, which takes precedence over that of the struct.
     assert_eq!(server.retries, 3);
     assert!(server.verbose);
     assert_eq!(server.child.required, "default child");
-    // Not `Vec::default()`.
+    // The value comes from the default of the struct, not from `Vec::default()`.
     assert_eq!(server.connections, [1]);
 }
 

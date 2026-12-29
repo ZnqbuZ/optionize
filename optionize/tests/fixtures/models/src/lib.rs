@@ -52,7 +52,8 @@ pub struct TupleSubject(pub u32, pub String);
 #[derive(Debug, PartialEq)]
 pub struct UnitSubject;
 
-// Deliberately no PartialEq: nested operations compare their managed fields.
+// This struct does not implement `PartialEq`, because `retain` must not need it: it compares
+// the fields of nested structs one by one.
 #[derive(Debug)]
 pub struct NestedSubject {
     pub value: u32,

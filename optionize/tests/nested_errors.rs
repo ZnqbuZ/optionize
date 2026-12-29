@@ -72,7 +72,8 @@ impl<'s> Upgrade<&'s str> for Object<'s> {
 
     fn upgrade(self) -> Result<&'s str, Self::UpgradeErrors> {
         self.validate()?;
-        // Passes validation but cannot be built, like a value a default changed.
+        // An error that `validate` does not find. In practice, this happens if a default
+        // function changes a nested object after it has been validated.
         if self.0.starts_with('?') {
             return Err(Errors(self.0));
         }
@@ -126,11 +127,11 @@ fn nested_upgrade_failures_are_errors_not_panics() {
         wrapped: Some(Object(&input)),
         flattened: Object(&input),
     };
-    // Validation only checks completeness, so it passes.
+    // No field is missing, and `validate` does not check anything else, so it succeeds.
     object.validate().unwrap();
 
     let errors = object.upgrade().err().unwrap();
-    // Every failing field is reported, not only the first.
+    // All fields that fail are reported, not only the first one.
     assert_eq!(errors.len(), 2);
     let fields = errors
         .iter()

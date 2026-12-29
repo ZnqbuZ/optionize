@@ -55,7 +55,7 @@ fn upgrade_leaves_the_raw_value_usable() {
     let raw = raw("127.0.0.1:80", "80");
     assert_eq!((&raw).upgrade().unwrap(), config());
     assert!(Upgrade::<Config>::validate(&&raw).is_ok());
-    // The same raw value upgrades again.
+    // Upgrading has not consumed the raw value, so it can be repeated.
     assert_eq!((&raw).upgrade().unwrap(), config());
     assert_eq!(raw.name.as_deref(), Some("node"));
 }
@@ -141,7 +141,7 @@ fn an_infallible_object_loads_by_reference() {
             retries: 3
         }
     );
-    // The same raw patch applies to another subject.
+    // Patching has not consumed the raw patch, so it can be used on another subject.
     let mut other = Plain {
         name: "c".into(),
         retries: 0,
@@ -193,7 +193,8 @@ fn defaults_read_the_owned_object_in_borrowed_mode() {
         retries: Some(4),
     };
     let config = (&raw).upgrade().unwrap();
-    // The field default sees the object, and the struct default fills the rest.
+    // The default function of a field gets the raw object. The default of the struct fills the
+    // other fields.
     assert_eq!(config.label, "edge");
     assert_eq!(config.port, 4);
     assert_eq!(config.host, "edge");
@@ -269,7 +270,8 @@ fn a_nested_conversion_failure_is_reported_as_nested() {
         primary: Some(endpoint("p", "one")),
         fallback: endpoint("f", "two"),
     };
-    // Completeness holds, so the failures surface while upgrading.
+    // No field is missing, so `validate` succeeds. The values cannot be converted, so `upgrade`
+    // fails.
     assert!(Upgrade::<Cluster>::validate(&&raw).is_ok());
     let errors = (&raw).upgrade().unwrap_err();
     assert_eq!(errors.len(), 2);
@@ -293,7 +295,7 @@ fn nested_incompleteness_is_validated() {
             port: None,
         },
     };
-    // One nested error per incomplete child field.
+    // There is one error for each missing field of a nested object.
     let errors = Upgrade::<Cluster>::validate(&&raw).unwrap_err();
     assert_eq!(errors.len(), 3);
 }
@@ -415,7 +417,7 @@ fn the_subject_borrows_from_the_object() {
             tags: &["a".to_owned(), "b".to_owned()]
         }
     );
-    // The raw value is still there, and the subject lives as long as the borrow.
+    // The raw value still exists, and the subject borrows from it.
     assert_eq!(raw.name.as_deref(), Some("node"));
 
     let mut config = Borrowing {
@@ -553,7 +555,8 @@ fn conversions_without_functions_clone_the_raw_value() {
     assert_eq!(raw.wide, Some(7));
 }
 
-// The struct already has a lifetime named like the fresh one.
+// The macro would call the lifetime of the borrow `'o`, but the struct already has a parameter
+// with this name, so the macro has to choose another one.
 #[optionized]
 #[optionize(name = "&{}Raw")]
 #[derive(Debug, PartialEq)]

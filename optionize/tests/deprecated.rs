@@ -14,7 +14,7 @@ struct Config {
 #[derive(Debug, Default, PartialEq)]
 struct Tuple(#[deprecated] bool);
 
-// Only the generated object deprecates this field.
+// The field is only deprecated in the generated object.
 #[optionized]
 #[derive(Debug, Default, PartialEq)]
 struct Renamed {
@@ -26,7 +26,8 @@ struct Renamed {
 #[derive(Debug, Default, PartialEq)]
 struct Legacy;
 
-// The struct allows its deprecated field type, so the generated code does too.
+// The type of the field is deprecated, and the struct allows this. The generated code uses the
+// type as well, so it has to allow it, too.
 #[optionized]
 #[allow(deprecated)]
 #[derive(Debug, Default, PartialEq)]
@@ -34,7 +35,7 @@ struct Holder {
     legacy: Legacy,
 }
 
-// So does a field on its own, which leaves the lint in place for the others.
+// The same, but the attributes are on the fields. The lint still applies to the other fields.
 #[optionized]
 #[derive(Debug, Default, PartialEq)]
 struct Mixed {
@@ -46,8 +47,8 @@ struct Mixed {
     value: u32,
 }
 
-// Nothing here is deprecated, so the generated code needs no `allow(deprecated)`,
-// which `forbid` would reject.
+// Nothing is deprecated here, so there must not be any `allow(deprecated)` in the generated
+// code. With `forbid`, that would be an error.
 #[forbid(deprecated)]
 mod forbidden {
     use optionize::optionized;

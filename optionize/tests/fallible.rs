@@ -362,7 +362,7 @@ fn reverse_mode_converts_through_try_into() {
     assert_eq!(patch.port.as_deref(), Some("2"));
 }
 
-// The generic parameter stays on the object, next to the fallible field.
+// A struct with a type parameter and a fallible field.
 #[optionized]
 struct Labelled<Label> {
     label: Label,
@@ -397,7 +397,8 @@ fn generic_structs_can_have_fallible_fields() {
 mod private {
     use optionize::optionized;
 
-    // A private field type must not leak through the public `Staged` type.
+    // `Staged` is public. The compiler reports an error if the private type of a field is
+    // visible in it.
     struct Secret(u16);
 
     impl TryFrom<String> for Secret {

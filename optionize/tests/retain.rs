@@ -35,7 +35,7 @@ struct Generic<Value> {
     value: Value,
 }
 
-// Neither nested subject implements PartialEq.
+// Neither of the nested subjects implements `PartialEq`, which is not required either.
 #[optionized]
 #[derive(Debug)]
 struct Inner {
@@ -481,7 +481,8 @@ fn retain_preserves_flattened_fields_missing_from_independent_baselines() {
         }
     }
 
-    // Unknown flattened values must count as changes even when they look empty.
+    // The baseline does not know the flattened field. Its value must count as an update, even
+    // if it is a value such as 0.
     let mut patch = ConfigOptional {
         count: 0,
         nested: empty_inner(),
@@ -775,8 +776,8 @@ fn retain_is_idempotent_and_preserves_sequential_application() {
         }
     }
 
-    // None, clear, and set are distinct, including when a partial baseline
-    // contains no knowledge of the complete subject's existing value.
+    // Leaving, clearing, and setting the field are three different updates. This must also work
+    // if the baseline does not know the value in the subject.
     let optional_updates = [None, Some(None), Some(Some(0)), Some(Some(1))];
     for initial_count in [0, 1] {
         for initial_optional in [None, Some(0), Some(1)] {

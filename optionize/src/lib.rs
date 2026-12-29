@@ -693,11 +693,11 @@
 //! config.load(ConfigOptional { small: Some(2) });
 //! ```
 //!
-//! Nested objects are inferred: a parent implements [`Patch`] exactly when it has
-//! no fallible conversion of its own and every nested object implements [`Patch`].
-//! Otherwise only `try_patch` and `try_load` remain, and a child's failures are
-//! reported as [`Error::Nested`] of its field. The whole tree is applied only after
-//! every level staged successfully.
+//! Whether a parent implements [`Patch`] follows from its fields: it does if it has no fallible
+//! conversion of its own, and if every nested object implements [`Patch`]. Otherwise, only
+//! `try_patch` and `try_load` are available, and the errors of a nested object are reported as
+//! [`Error::Nested`] of its field. The subject is only changed after all objects in the tree
+//! have been staged successfully.
 //!
 //! ```compile_fail,E0277
 //! use optionize::{optionized, Load, Downgrade};
@@ -1039,7 +1039,7 @@
 //! let _: Config = ConfigOptional { connection: Some(Connection) }.upgrade().unwrap();
 //! ```
 //!
-//! Calling `retain` still requires comparison support:
+//! But `retain` does not compile:
 //!
 //! ```compile_fail
 //! use optionize::{optionized, Retain};
@@ -1050,7 +1050,8 @@
 //! patch.retain(&Config { connection: Connection });
 //! ```
 //!
-//! This also applies to nested fields, even when a particular patch omits that child:
+//! The same applies to the fields of a nested object, even if a particular patch does not
+//! contain this object:
 //!
 //! ```compile_fail
 //! use optionize::{optionized, Retain};

@@ -113,13 +113,14 @@ fn staging_an_object_without_nested_fields_is_the_object_itself() {
 
 #[test]
 fn a_parent_of_infallible_children_patches_infallibly() {
-    // Inferred from the nested object: no annotation is needed.
+    // The parent implements `Patch` because its nested object does. The user need not declare
+    // this.
     fn infallible<Object: Patch<Subject>, Subject>() {}
     infallible::<ConfigOptional, Config>();
 }
 
-/// A patch that parses its text during staging, so bad input is rejected
-/// before the subject is touched.
+/// A patch that parses its text in `stage`. If the text is invalid, the subject has not been
+/// changed yet.
 struct Parsed {
     name: String,
     port: String,
@@ -209,7 +210,7 @@ fn try_load_reports_the_patch_errors_of_the_object() {
     assert_eq!(subject.name, "node");
 }
 
-/// An object that can only fail to patch: it has no `Patch` implementation.
+/// An object that cannot patch: it implements neither `TryPatch` nor `Patch`.
 struct Never;
 
 impl Optionize<Plain> for Never {
@@ -226,7 +227,7 @@ impl Downgrade<Never> for Plain {}
 
 #[test]
 fn a_fallible_object_can_still_downgrade() {
-    // `Downgrade` bounds live on its method, so naming the pair is enough.
+    // `Downgrade` only requires that the object implements `Optionize`.
     let _: Never = Plain {
         name: String::new(),
         port: 0,

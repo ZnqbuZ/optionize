@@ -1,63 +1,67 @@
-/// Patches a subject in two phases, so a failed patch leaves it untouched.
+/// Patches a subject in two steps, so that a patch that fails leaves the subject unchanged.
 ///
-/// [`stage`](Self::stage) does everything that can fail and keeps the result in
-/// [`Staged`](Self::Staged); [`apply`](Self::apply) then writes it and cannot fail.
-/// A nested object stages before any sibling is applied, which keeps the subject
-/// unchanged on failure, children included. The macro implements this trait for
-/// every generated object, with [`ErrorCollection`](crate::ErrorCollection) errors; whether an object can
-/// fail is expressed by [`Patch`], not by these errors.
+/// The first step, [`stage`](Self::stage), does everything that can fail, but does not write
+/// anything. The second step, [`apply`](Self::apply), writes the result into the subject and
+/// cannot fail. An object stages its nested objects in its own first step. So if any of them
+/// fails, the whole subject stays unchanged.
 ///
-/// Use [`Patch`] for objects that cannot fail.
+/// The macro implements this trait for every object, with
+/// [`ErrorCollection`](crate::ErrorCollection) as the error type, even if patching with the
+/// object never fails. In that case, the object also implements [`Patch`].
 pub trait TryPatch<Subject>: Sized {
-    /// The validated patch, ready to apply.
+    /// What [`stage`](Self::stage) returns for [`apply`](Self::apply) to write.
     type Staged;
 
-    /// The failures of [`stage`](Self::stage). Like [`Upgrade::UpgradeErrors`](crate::Upgrade::UpgradeErrors),
-    /// the collection may borrow, but its errors must be `Send + Sync + 'static` so
-    /// a parent can store them as sources.
+    /// The errors of [`stage`](Self::stage).
+    ///
+    /// Each error must be `Send + Sync + 'static`, because the parent of a nested object stores
+    /// it as the source of its own error. The collection itself may borrow. The same applies to
+    /// [`Upgrade::UpgradeErrors`](crate::Upgrade::UpgradeErrors).
     type PatchErrors: IntoIterator<Item: core::error::Error + Send + Sync + 'static>;
 
-    /// Prepares the patch without touching any subject.
+    /// Prepares the patch, without changing any subject.
     fn stage(self) -> Result<Self::Staged, Self::PatchErrors>;
 
-    /// Writes a staged patch into the subject.
+    /// Writes the result of [`stage`](Self::stage) into the subject.
     fn apply(staged: Self::Staged, subject: &mut Subject);
 
-    /// Stages the patch and applies it, leaving the subject unchanged on failure.
+    /// Patches `subject`, or returns the errors and leaves it unchanged.
     fn try_patch(self, subject: &mut Subject) -> Result<(), Self::PatchErrors> {
         Self::apply(self.stage()?, subject);
         Ok(())
     }
 }
 
-/// Patches a subject with the values of an optionized struct.
-/// If a field is `Some`, it will overwrite the subject's corresponding field.
-/// If it is `None`, the subject's field remains unchanged. Generated nested
-/// fields patch recursively; flattened fields always participate, and skipped
-/// subject fields remain unchanged.
+/// Patches a subject, which cannot fail.
 ///
-/// Generated objects implement it unless one of their conversions can fail, and
-/// require it from every nested object, so it is inferred through the tree.
+/// A field of the object that is `Some` overwrites the field of the subject, and a field that
+/// is `None` leaves it unchanged. Nested objects patch the nested structs in the same way. A
+/// flattened field that is not nested always overwrites, and a skipped field never does.
+///
+/// The macro implements this trait for an object if patching with it cannot fail. That is the
+/// case if none of its fields has a fallible conversion, and if all of its nested objects
+/// implement this trait, too.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot patch `{Subject}` infallibly",
     label = "patching this type can fail",
     note = "a conversion in `{Self}` or in one of its nested objects can fail; use `try_patch` or `try_load`"
 )]
 pub trait Patch<Subject> {
-    /// Applies the patch to the subject.
+    /// Patches `subject`.
     fn patch(self, subject: &mut Subject);
 }
 
-/// Provides loading extension methods on the original subject struct, for the
-/// objects that can patch it. The object type is usually inferred from the
-/// supplied patch. Each method requires only the trait it uses, so an object that
-/// cannot patch infallibly can still [`try_load`](Self::try_load).
+/// Does the same as [`Patch`] and [`TryPatch`], but is called on the subject:
+/// `subject.load(object)` instead of `object.patch(&mut subject)`.
 ///
-/// The macro implements this trait for every `(Subject, Object)` pair; see
-/// [`Downgrade`](crate::Downgrade) for the opposite direction.
+/// [`Downgrade`](crate::Downgrade) goes in the opposite direction and turns a subject into an
+/// object.
+///
+/// The macro implements this trait for every subject. Each method only requires the trait that
+/// it uses, so an object that does not implement [`Patch`] still works with
+/// [`try_load`](Self::try_load).
 pub trait Load<Object>: Sized {
-    /// Loads values from the provided partial struct into `self`.
-    /// Delegates to [`Patch::patch`], including nested and flattened field behavior.
+    /// Patches `self` with `object`. See [`patch`](Patch::patch).
     fn load(&mut self, object: Object)
     where
         Object: Patch<Self>,
@@ -65,8 +69,8 @@ pub trait Load<Object>: Sized {
         object.patch(self);
     }
 
-    /// Loads values like [`load`](Self::load), leaving `self` unchanged on failure.
-    /// Delegates to [`TryPatch::try_patch`].
+    /// Patches `self` with `object`, or returns the errors and leaves it unchanged. See
+    /// [`try_patch`](TryPatch::try_patch).
     fn try_load(&mut self, object: Object) -> Result<(), <Object as TryPatch<Self>>::PatchErrors>
     where
         Object: TryPatch<Self>,
