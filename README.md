@@ -90,12 +90,13 @@ rename it to `ConfigPatch` with `#[optionize(name = "{}Patch")]`.
 | Apply a patch | `config.load(patch)` | Update supplied fields in an existing value. |
 | Combine patches | `patch.merge(overrides)` | Incoming supplied values win; omitted fields keep earlier updates. |
 | Remove redundant updates | `patch.retain(&baseline)` | Keep changes relative to a complete or partial baseline. |
+| Check for updates | `patch.is_empty()` | Whether no field holds an update, nested patches included. |
 | Make a full patch | `config.downgrade()` | Consume a complete value and populate its managed patch fields. |
 | Check completeness | `patch.validate()` | Borrow the patch and collect missing fields and nested failures. |
 | Build a complete value | `patch.upgrade()` | Consume the patch and return a value or structured errors. |
 
 Import the traits of the methods that you call: `Load` for `load` and `try_load`,
-`Downgrade` for `downgrade`, `Merge` for `merge`, `Retain` for `retain`,
+`Downgrade` for `downgrade`, `Merge` for `merge` and `is_empty`, `Retain` for `retain`,
 and `Upgrade` for `validate` and `upgrade`. `Patch` and `TryPatch` provide
 `patch(&mut config)` and `try_patch(&mut config)` on the patch.
 

@@ -3,6 +3,13 @@
 /// The macro implements this trait for the object. `Subject` is a parameter of the trait so
 /// that a crate can implement it for an object from another crate.
 pub trait Merge<Subject>: Sized {
+    /// Returns `true` if no field holds an update.
+    ///
+    /// A field that is `None` holds none. A nested object holds one if its own `is_empty`
+    /// returns `false`. A flattened field that is not nested always counts as an update, since
+    /// it always holds a value, so an object with such a field is never empty.
+    fn is_empty(&self) -> bool;
+
     /// Merges the updates of `other` into `self`.
     ///
     /// If both have an update for the same field, the one from `other` wins. If only `self` has

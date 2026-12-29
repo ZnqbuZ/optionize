@@ -21,6 +21,10 @@ impl<'s> Downgrade<Object<'s>> for &'s str {
 }
 
 impl<'s> Merge<&'s str> for Object<'s> {
+    fn is_empty(&self) -> bool {
+        false
+    }
+
     fn merge(&mut self, other: Self) {
         *self = other;
     }
@@ -157,6 +161,10 @@ impl Downgrade<Silent> for () {
 }
 
 impl Merge<()> for Silent {
+    fn is_empty(&self) -> bool {
+        true
+    }
+
     fn merge(&mut self, _: Self) {}
 }
 

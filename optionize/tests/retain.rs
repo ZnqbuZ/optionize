@@ -654,6 +654,10 @@ fn partial_operations_accept_nested_objects_without_subject_schemas() {
     }
 
     impl Merge<Child> for ChildPatch {
+        fn is_empty(&self) -> bool {
+            self.value.is_none()
+        }
+
         fn merge(&mut self, other: Self) {
             if other.value.is_some() {
                 self.value = other.value;
@@ -974,4 +978,59 @@ many_fields! {
     f40, f41, f42, f43, f44, f45, f46, f47,
     f48, f49, f50, f51, f52, f53, f54, f55,
     f56, f57, f58, f59, f60, f61, f62, f63,
+}
+
+#[test]
+fn is_empty_reports_whether_any_field_holds_an_update() {
+    let empty = || ValuesOptional {
+        enabled: None,
+        count: None,
+        label: None,
+        items: None,
+        optional: None,
+    };
+    assert!(empty().is_empty());
+    // `Some(None)` clears the field, which is an update.
+    assert!(
+        !ValuesOptional {
+            optional: Some(None),
+            ..empty()
+        }
+        .is_empty()
+    );
+    // A flattened field always counts as an update, even if its value is something like 0 or
+    // `None`.
+    assert!(
+        !FlattenedOptional {
+            value: 0,
+            optional: None
+        }
+        .is_empty()
+    );
+    // A nested object counts as an update only if it is not empty itself, no matter whether it
+    // is flattened.
+    let outer = |nested, value| OuterOptional {
+        nested,
+        flattened: InnerOptional {
+            value,
+            ..empty_inner()
+        },
+    };
+    assert!(outer(None, None).is_empty());
+    assert!(outer(Some(empty_inner()), None).is_empty());
+    assert!(!outer(None, Some(1)).is_empty());
+    let update = InnerOptional {
+        value: Some(1),
+        ..empty_inner()
+    };
+    assert!(!outer(Some(update), None).is_empty());
+    // Skipped fields and the field that `marked` adds do not count as updates.
+    assert!(
+        MarkedOptional::<NoEq> {
+            value: None,
+            _marker: PhantomData,
+        }
+        .is_empty()
+    );
+    assert!(UnitOptional.is_empty());
 }

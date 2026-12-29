@@ -22,8 +22,8 @@
 //!
 //! ## Applying, merging, and converting patches
 //!
-//! Import the traits for the operations you use. On objects, [`Merge`] provides `merge`,
-//! [`Retain`] provides `retain`, [`Patch`] provides `patch`, [`TryPatch`]
+//! Import the traits for the operations you use. On objects, [`Merge`] provides `merge`
+//! and `is_empty`, [`Retain`] provides `retain`, [`Patch`] provides `patch`, [`TryPatch`]
 //! provides `try_patch`, and [`Upgrade`] provides `validate` and `upgrade`. On subjects,
 //! [`Load`] provides `load` and `try_load`, and [`Downgrade`] provides `downgrade`.
 //!

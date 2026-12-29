@@ -313,6 +313,10 @@ mod shared_state {
     }
 
     impl Merge<u32> for Object {
+        fn is_empty(&self) -> bool {
+            self.value.get().is_none()
+        }
+
         fn merge(&mut self, other: Self) {
             if other.value.get().is_some() {
                 self.value.set(other.value.get());

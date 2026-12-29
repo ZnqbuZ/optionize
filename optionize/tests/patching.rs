@@ -220,6 +220,10 @@ impl Downgrade<Never> for Plain {
 }
 
 impl Merge<Plain> for Never {
+    fn is_empty(&self) -> bool {
+        true
+    }
+
     fn merge(&mut self, _: Self) {}
 }
 

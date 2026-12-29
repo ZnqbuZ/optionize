@@ -7,6 +7,24 @@ use crate::optionize::utils::span;
 impl Mapping {
     pub fn merge(&self) -> TokenStream {
         let krate = &self.krate;
+        // For each field, an expression that is true if the field does not hold an update. For
+        // a nested object, this is the result of its own `is_empty`. Any other value is always
+        // an update.
+        let empty = self.managed().map(|field| {
+            span!(field.span);
+            let (Type, member) = (&field.Type, &field.member.object);
+            let empty = match field.managed.nest() {
+                Some(Nest) => field
+                    .traits
+                    .function(Nest, pq! { #krate::Merge<#Type> }, "is_empty"),
+                None => q! { |_| false },
+            };
+            if field.managed.wrapped {
+                q! { self.#member.as_ref().is_none_or(#empty) }
+            } else {
+                q! { (#empty)(&self.#member) }
+            }
+        });
         let fields = self.managed().map(|field| {
             span!(field.span);
             let (Type, member) = (&field.Type, &field.member.object);
@@ -50,6 +68,8 @@ impl Mapping {
                 Some(pqs! { span => #Nest: #krate::Merge<#Type> })
             }),
             q! {
+                #[inline]
+                fn is_empty(&self) -> bool { true #(&& #empty)* }
                 #[inline]
                 fn merge(&mut self, other: Self) { #(#fields)* }
             },

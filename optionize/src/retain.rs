@@ -112,6 +112,10 @@ mod tests {
     }
 
     impl<Value> Merge<Config<Value>> for ConfigPatch<Value> {
+        fn is_empty(&self) -> bool {
+            self.value.is_none()
+        }
+
         fn merge(&mut self, other: Self) {
             if other.value.is_some() {
                 self.value = other.value;
