@@ -2,9 +2,9 @@ use darling::FromMeta;
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::ToTokens;
 use std::ops::Deref;
-use syn::parse::Parse;
+use syn::parse::{Parse, ParseStream};
 use syn::spanned::Spanned;
-use syn::{Expr, ExprLit, Lit, LitStr, Meta, Result};
+use syn::{Expr, LitStr, Meta, Result};
 
 use crate::optionize::common::{Bounded, pqs, reread};
 use crate::optionize::utils::{format, replace_self};
@@ -67,16 +67,19 @@ pub enum TypeArg<Parsed> {
     Direct(Parsed),
 }
 
+impl<Parsed: Parse> Parse for TypeArg<Parsed> {
+    fn parse(input: ParseStream<'_>) -> Result<Self> {
+        if input.peek(LitStr) {
+            input.parse().map(Self::Pattern)
+        } else {
+            input.parse().map(Self::Direct)
+        }
+    }
+}
+
 impl<Parsed: Parse> FromMeta for TypeArg<Parsed> {
     fn from_expr(expr: &Expr) -> darling::Result<Self> {
-        match expr {
-            Expr::Lit(ExprLit {
-                lit: Lit::Str(pattern),
-                ..
-            }) => Ok(Self::Pattern(pattern.clone())),
-            Expr::Group(group) => Self::from_expr(&group.expr),
-            _ => reread(expr).map(Self::Direct),
-        }
+        reread(expr)
     }
 }
 
