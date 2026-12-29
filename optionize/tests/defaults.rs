@@ -314,7 +314,7 @@ mod shared_state {
     impl TryPatch<u32> for Object {
         type Staged = Self;
         type PatchErrors = optionize::ErrorCollection;
-        fn stage(self) -> Result<Self, optionize::ErrorCollection> {
+        fn stage(self, _: &u32) -> Result<Self, optionize::ErrorCollection> {
             Ok(self)
         }
         fn apply(staged: Self, subject: &mut u32) {

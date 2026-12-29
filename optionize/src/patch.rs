@@ -22,15 +22,21 @@ pub trait TryPatch<Subject>: Sized {
     /// [`Upgrade::UpgradeErrors`](crate::Upgrade::UpgradeErrors).
     type PatchErrors: IntoIterator<Item: Error + Send + Sync + 'static>;
 
-    /// Prepares the patch, without changing any subject.
-    fn stage(self) -> Result<Self::Staged, Self::PatchErrors>;
+    /// Prepares the patch for `subject`, without changing it.
+    ///
+    /// Whether this fails can depend on the subject.
+    fn stage(self, subject: &Subject) -> Result<Self::Staged, Self::PatchErrors>;
 
     /// Writes the result of [`stage`](Self::stage) into the subject.
+    ///
+    /// `subject` should be the one that was passed to `stage`, as
+    /// [`try_patch`](Self::try_patch) does. This is not checked, and `apply` does what `stage`
+    /// has decided for the other subject.
     fn apply(staged: Self::Staged, subject: &mut Subject);
 
     /// Patches `subject`, or returns the errors and leaves it unchanged.
     fn try_patch(self, subject: &mut Subject) -> Result<(), Self::PatchErrors> {
-        Self::apply(self.stage()?, subject);
+        Self::apply(self.stage(subject)?, subject);
         Ok(())
     }
 }
@@ -59,7 +65,7 @@ pub trait TryPatch<Subject>: Sized {
 ///     type Staged = Self;
 ///     type PatchErrors = ErrorCollection;
 ///
-///     fn stage(self) -> Result<Self, ErrorCollection> {
+///     fn stage(self, _: &Port) -> Result<Self, ErrorCollection> {
 ///         Ok(self)
 ///     }
 ///

@@ -660,7 +660,7 @@ fn partial_operations_accept_nested_objects_without_subject_baselines() {
         type Staged = Self;
         type PatchErrors = optionize::ErrorCollection;
 
-        fn stage(self) -> Result<Self, optionize::ErrorCollection> {
+        fn stage(self, _: &Child) -> Result<Self, optionize::ErrorCollection> {
             Ok(self)
         }
 
@@ -789,7 +789,7 @@ impl TryPatch<Values> for CountOnly {
     type Staged = Self;
     type PatchErrors = [optionize::Error; 0];
 
-    fn stage(self) -> Result<Self, Self::PatchErrors> {
+    fn stage(self, _: &Values) -> Result<Self, Self::PatchErrors> {
         Ok(self)
     }
 

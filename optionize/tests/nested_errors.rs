@@ -34,7 +34,7 @@ impl<'s> TryPatch<&'s str> for Object<'s> {
     type Staged = Self;
     type PatchErrors = optionize::ErrorCollection;
 
-    fn stage(self) -> Result<Self, optionize::ErrorCollection> {
+    fn stage(self, _: &&'s str) -> Result<Self, optionize::ErrorCollection> {
         Ok(self)
     }
 
@@ -158,7 +158,7 @@ impl TryPatch<()> for Silent {
     type Staged = ();
     type PatchErrors = Vec<std::io::Error>;
 
-    fn stage(self) -> Result<(), Self::PatchErrors> {
+    fn stage(self, (): &()) -> Result<(), Self::PatchErrors> {
         Err(Vec::new())
     }
 

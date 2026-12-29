@@ -140,7 +140,7 @@ impl TryPatch<Plain> for Parsed {
     type Staged = Valid;
     type PatchErrors = Vec<Rejected>;
 
-    fn stage(self) -> Result<Valid, Vec<Rejected>> {
+    fn stage(self, _: &Plain) -> Result<Valid, Vec<Rejected>> {
         let port = self
             .port
             .parse()
@@ -227,6 +227,40 @@ fn try_load_reports_the_patch_errors_of_the_object() {
         .unwrap_err();
     assert_eq!(error, [Rejected("x".into())]);
     assert_eq!(subject.name, "node");
+}
+
+/// A patch that can only increase the port. Whether it fails depends on the port of the
+/// subject.
+struct Raise(u16);
+
+impl TryPatch<Plain> for Raise {
+    type Staged = u16;
+    type PatchErrors = Vec<Rejected>;
+
+    fn stage(self, subject: &Plain) -> Result<u16, Vec<Rejected>> {
+        if self.0 > subject.port {
+            Ok(self.0)
+        } else {
+            Err(vec![Rejected(self.0.to_string())])
+        }
+    }
+
+    fn apply(port: u16, subject: &mut Plain) {
+        subject.port = port;
+    }
+}
+
+#[test]
+fn staging_can_check_the_patch_against_the_subject() {
+    let mut subject = Plain {
+        name: "node".into(),
+        port: 80,
+    };
+    Raise(81).try_patch(&mut subject).unwrap();
+    assert_eq!(subject.port, 81);
+    let error = Raise(80).try_patch(&mut subject).unwrap_err();
+    assert_eq!(error, [Rejected("80".into())]);
+    assert_eq!(subject.port, 81);
 }
 
 /// An object that cannot patch: it implements neither `TryPatch` nor `Patch`.

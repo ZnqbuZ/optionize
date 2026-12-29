@@ -43,13 +43,13 @@ impl Mapping {
                 field.map(
                     |value| {
                         let staged = field.upgrade(value, |Nest, value| {
-                            let Type = &field.Type;
+                            let (Type, member) = (&field.Type, &field.member.subject);
                             let stage = field.traits.function(
                                 Nest,
                                 pq! { #krate::TryPatch<#Type> },
                                 "stage",
                             );
-                            q! { #stage(#value) }
+                            q! { #stage(#value, &subject.#member) }
                         });
                         match (field.managed.wrapped, fallible) {
                             (true, true) => q! { Option::map(#staged, Option::Some) },
@@ -132,6 +132,13 @@ impl Mapping {
             q! { #krate::TryPatch<#Subject> for #Source },
             bounds,
             {
+                // Only the `stage` of a nested object uses the subject. Without one, the
+                // parameter is unused, so it gets no name.
+                let parameter = if self.managed().any(|field| field.managed.nest().is_some()) {
+                    q! { subject }
+                } else {
+                    q! { _ }
+                };
                 let locals = self
                     .managed()
                     .map(|FieldView { field, .. }| &field.local)
@@ -140,7 +147,7 @@ impl Mapping {
                     type Staged = #Staged #type_generics;
                     type PatchErrors = #krate::ErrorCollection;
                     #[inline]
-                    fn stage(self) -> ::core::result::Result<Self::Staged, Self::PatchErrors> {
+                    fn stage(self, #parameter: &#Subject) -> ::core::result::Result<Self::Staged, Self::PatchErrors> {
                         #stage
                         ::core::result::Result::Ok(#Staged {
                             #(#locals: #locals,)*
