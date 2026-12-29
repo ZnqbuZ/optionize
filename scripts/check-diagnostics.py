@@ -29,6 +29,7 @@ CASES = {
     "default_value_type": ("mismatched types", '"localhost"'),
     "arguments_unknown": ("Unknown field: `unknown`", "unknown"),
     "option_unknown": ("Unknown field: `unknown`", "unknown"),
+    "expect_unfulfilled": ("this lint expectation is unfulfilled", "non_snake_case"),
     "with_missing_as": ("`with` requires `as`", "with"),
     "with_closure_arity": ("closure is expected to take 1 argument, but it takes 2 arguments", "|seconds, extra|"),
     "marked_list": ("`marked` cannot be used when `object` is specified", "marked"),

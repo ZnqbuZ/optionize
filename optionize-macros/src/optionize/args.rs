@@ -9,7 +9,7 @@ use syn::{Expr, LitStr, Type, TypePath};
 
 use super::common::{Bounded, Crate};
 
-pub use attrs::AttributeArgs;
+pub use attrs::{AttributeArgs, inherit};
 pub use values::{DefaultArg, KeyedValue, TypeArg};
 
 #[derive(Debug, Default, FromMeta)]

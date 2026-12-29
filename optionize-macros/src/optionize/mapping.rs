@@ -20,7 +20,7 @@ use syn::{
     Result, Type, TypePath, parse2,
 };
 
-use super::args::{FieldArgs, KeyedValue, MarkedArgs, StructArgs, TypeArg};
+use super::args::{FieldArgs, KeyedValue, MarkedArgs, StructArgs, TypeArg, inherit};
 use super::common::{Bounded, Crate, Errors, lints, pqs, qs};
 use super::utils::{is_deprecated, replace_self, span};
 
@@ -173,7 +173,7 @@ impl Mapping {
                 };
                 (
                     if generated {
-                        args.general.attrs.apply(&mut item.attrs);
+                        inherit(&mut item.attrs, [&args.general.attrs], true);
                         item.ident = parse2(Object)?;
                         let ident = &item.ident;
                         let (_, type_generics, _) = item.generics.split_for_impl();
@@ -304,7 +304,7 @@ impl Mapping {
             };
             let attrs = {
                 let mut all = vec![pqs! { span => #[doc(hidden)] }];
-                attrs.apply(&mut all);
+                inherit(&mut all, [&attrs], false);
                 all
             };
             let (marker, field) = match ident {

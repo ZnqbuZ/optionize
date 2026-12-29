@@ -6,7 +6,7 @@ use syn::spanned::Spanned;
 use syn::{Error, Expr, Field, Index, Lifetime, Member, Result, Type};
 
 use super::{Ownership, Side, Sides, Traits};
-use crate::optionize::args::{AttributeArgs, FieldArgs, KeyedValue};
+use crate::optionize::args::{AttributeArgs, FieldArgs, KeyedValue, inherit};
 use crate::optionize::common::{Bounded, Crate, ToStringExt, is_own, lints, pqs};
 use crate::optionize::utils::{call, contains, format, is_lifetime, located_at, span};
 
@@ -359,15 +359,19 @@ impl FieldIr {
             }
             (None, None) => Value::Plain,
         };
-        // This has to happen before `attrs` changes the attributes of the field into those that
+        // This has to happen before `inherit` changes the attributes of the field into those that
         // it has in the object.
         let lints = lints(&field.attrs).collect();
-        // First apply `wrapped(attrs(...))` of the struct, and then `attrs(...)` of the field,
-        // which selects from the result.
-        if wrapped {
-            context.attrs.apply(&mut field.attrs);
-        }
-        args.general.attrs.apply(&mut field.attrs);
+        inherit(
+            &mut field.attrs,
+            // First apply `wrapped(attrs(...))` of the struct, and then `attrs(...)` of the
+            // field, which selects from the result.
+            wrapped
+                .then_some(&context.attrs)
+                .into_iter()
+                .chain([&args.general.attrs]),
+            context.side == Side::Subject,
+        );
 
         Ok((
             Self {

@@ -1,11 +1,12 @@
 use darling::FromMeta;
 use proc_macro2::Span;
+use std::slice;
 use syn::parse::{Parse, ParseStream, Parser};
 use syn::spanned::Spanned;
 use syn::token::{Bracket, Pound};
-use syn::{AttrStyle, Attribute, Lit, Meta, Path, Result, Token};
+use syn::{AttrStyle, Attribute, Lit, Meta, Path, Result, Token, parse_quote};
 
-use crate::optionize::common::is_own;
+use crate::optionize::common::{is_own, lints};
 
 /// One item in the list of `attrs(...)`.
 #[derive(Debug)]
@@ -104,25 +105,41 @@ impl AttributeArgs {
             .map(|list| list.span)
             .reduce(|span, other| span.join(other).unwrap_or(other))
     }
+}
 
-    /// Turns `attrs`, the attributes of the original struct or field, into those of the
-    /// generated one: removes the ones that the lists do not select, and adds the ones that the
-    /// lists contain.
-    ///
-    /// Without any list, all attributes are kept. `#[optionize(...)]` is always removed.
-    pub fn apply(&self, attrs: &mut Vec<Attribute>) {
-        let mut all = self.lists.is_empty();
+/// Turns `attrs`, the attributes of the annotated struct or field, into those that it has in the
+/// object.
+///
+/// This applies all `args` one after the other, and each of them selects from the result of the
+/// one before. It removes the attributes that its lists do not select, and adds the ones that its
+/// lists contain. Without any list, all attributes are kept. `#[optionize(...)]` is always
+/// removed.
+///
+/// `copied` says that the object is a copy of the annotated struct, which stays as it is. A lint
+/// that the user expects in the original need not occur in the copy, where a field can have
+/// another name or type, and the compiler warns about each `#[expect(...)]` without a lint. So
+/// those from the original become `#[allow(...)]` in the copy, as [`lints`] does it for the
+/// implementations. An `expect(...)` that the user has written in `attrs(...)` is about the copy
+/// and stays as it is.
+pub fn inherit<'a>(
+    attrs: &mut Vec<Attribute>,
+    args: impl IntoIterator<Item = &'a AttributeArgs>,
+    copied: bool,
+) {
+    let mut added = Vec::<Attribute>::new();
+    for args in args {
+        let mut all = args.lists.is_empty();
         let mut include = Vec::new();
         let mut exclude = Vec::new();
-        let mut added = Vec::new();
-        for item in self.lists.iter().flat_map(|list| &list.items) {
+        let mut new = Vec::new();
+        for item in args.lists.iter().flat_map(|list| &list.items) {
             match item {
                 AttributeItem::All => all = true,
                 AttributeItem::Include(path) => include.push(path),
                 AttributeItem::Exclude(path) => exclude.push(path),
                 AttributeItem::Attribute(meta) => {
                     let span = meta.span();
-                    added.push(Attribute {
+                    new.push(Attribute {
                         pound_token: Pound(span),
                         style: AttrStyle::Outer,
                         bracket_token: Bracket(span),
@@ -131,13 +148,24 @@ impl AttributeArgs {
                 }
             }
         }
-        attrs.retain(|attr| {
-            !is_own(attr)
-                && (all || include.contains(&attr.path()))
-                && !exclude.contains(&attr.path())
-        });
-        attrs.extend(added);
+        for attrs in [&mut *attrs, &mut added] {
+            attrs.retain(|attr| {
+                !is_own(attr)
+                    && (all || include.contains(&attr.path()))
+                    && !exclude.contains(&attr.path())
+            });
+        }
+        added.extend(new);
     }
+    if copied {
+        for attr in attrs.iter_mut() {
+            let lint = lints(slice::from_ref(attr)).next();
+            if let Some(lint) = lint {
+                *attr = parse_quote! { #lint };
+            }
+        }
+    }
+    attrs.extend(added);
 }
 
 #[cfg(test)]
@@ -150,9 +178,9 @@ mod tests {
 
     fn patch(original: TokenStream, options: TokenStream) -> TokenStream {
         let mut attrs = Attribute::parse_outer.parse2(original).unwrap();
-        AttributeArgs::from_list(&NestedMeta::parse_meta_list(options).unwrap())
-            .unwrap()
-            .apply(&mut attrs);
+        let args =
+            AttributeArgs::from_list(&NestedMeta::parse_meta_list(options).unwrap()).unwrap();
+        inherit(&mut attrs, [&args], true);
         quote!(#(#attrs)*)
     }
 
@@ -183,6 +211,40 @@ mod tests {
             }
             .to_string()
         );
+    }
+
+    #[test]
+    fn only_expectations_from_the_original_become_allowed_lints() {
+        let original = quote! {
+            #[expect(dead_code, reason = "not finished")]
+            #[forbid(unused_mut)]
+            #[warn(missing_docs)]
+        };
+        for (options, expected) in [
+            (
+                quote!(attrs(.., expect(dead_code))),
+                quote! {
+                    #[allow(dead_code, reason = "not finished")]
+                    #[deny(unused_mut)]
+                    #[warn(missing_docs)]
+                    #[expect(dead_code)]
+                },
+            ),
+            // The selectors refer to the attributes that the user has written.
+            (
+                quote!(attrs(+expect)),
+                quote!(#[allow(dead_code, reason = "not finished")]),
+            ),
+            (
+                quote!(attrs(.., -expect)),
+                quote!(#[deny(unused_mut)] #[warn(missing_docs)]),
+            ),
+        ] {
+            assert_eq!(
+                patch(original.clone(), options).to_string(),
+                expected.to_string()
+            );
+        }
     }
 
     #[test]

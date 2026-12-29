@@ -622,6 +622,40 @@ fn wrapped_attributes_apply_before_those_of_the_field() {
 }
 
 #[test]
+fn expectations_only_change_if_the_object_is_a_copy() {
+    // Every `expect` that the user has written for the object stays, also the one in `wrapped`,
+    // from which the `attrs` of the field selects again.
+    let written = quote!(#[expect(on_every_field)] #[expect(on_this_field)]);
+    let options = quote!(wrapped(attrs(.., expect(on_every_field))));
+    let field = quote! {
+        #[expect(on_the_original)]
+        #[optionize(attrs(.., expect(on_this_field)))]
+    };
+    for (input, original) in [
+        (
+            quote! {
+                #[optionize(#options)]
+                struct Config { #field value: u32 }
+            },
+            quote!(#[allow(on_the_original)]),
+        ),
+        // The annotated struct is the object itself, so there is no copy.
+        (
+            quote! {
+                #[optionize(subject = Config, #options)]
+                struct Patch { #field value: Option<u32> }
+            },
+            quote!(#[expect(on_the_original)]),
+        ),
+    ] {
+        assert_eq!(
+            field_attributes(&object(input)),
+            [compact(quote!(#original #written))]
+        );
+    }
+}
+
+#[test]
 fn wrapped_attributes_apply_to_declared_objects() {
     let object = object(quote! {
         #[optionize(subject = model::Config, wrapped(attrs(.., new)))]

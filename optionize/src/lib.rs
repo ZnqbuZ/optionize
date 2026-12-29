@@ -350,6 +350,11 @@
 //! The lint levels of a struct or a field, such as `#[allow(clippy::cast_lossless)]`,
 //! also apply to the functions in its options.
 //!
+//! A lint that occurs in the subject need not occur in the object, where a field can have
+//! another name or type. So the object gets an `#[allow(...)]` for each `#[expect(...)]`
+//! that it inherits. The subject keeps its `#[expect(...)]`, and an `expect(...)` in
+//! `attrs(...)` stays as well.
+//!
 //! This example retains the type's documentation while replacing its entire
 //! derive list, and retains the field's documentation while appending another line:
 //!

@@ -33,6 +33,41 @@ fn generated_code_compiles_where_lints_are_forbidden() {
     );
 }
 
+// Each of these lints occurs in the subject, but not in the object, because the field has another
+// name or another type there.
+#[deny(unfulfilled_lint_expectations)]
+mod expected {
+    use optionize::optionized;
+
+    #[deprecated]
+    #[derive(Debug, Default, PartialEq)]
+    pub struct Legacy;
+
+    #[optionized]
+    #[expect(non_snake_case)]
+    #[derive(Debug, Default, PartialEq)]
+    pub struct Config {
+        #[optionize(name = "timeout_ms")]
+        pub timeoutMs: u32,
+        #[expect(deprecated)]
+        #[optionize(as = bool, with(from = |_| Legacy, into = |_| true))]
+        pub legacy: Legacy,
+    }
+}
+
+#[test]
+fn lints_that_are_expected_in_the_subject_need_not_occur_in_the_object() {
+    use optionize::{Downgrade, Upgrade};
+
+    let patch = expected::Config::default().downgrade();
+    assert_eq!((patch.timeout_ms, patch.legacy), (Some(0), Some(true)));
+    let patch = expected::ConfigOptional {
+        timeout_ms: Some(0),
+        legacy: Some(true),
+    };
+    assert_eq!(patch.upgrade().unwrap(), expected::Config::default());
+}
+
 // The macro moves the functions in the options out of the struct. The lint levels of the struct
 // and of the field must still apply to them.
 #[deny(clippy::needless_return, non_snake_case, unused_must_use)]
