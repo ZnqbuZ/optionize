@@ -122,7 +122,7 @@ fn attributes_report_all_independent_field_conflicts() {
 
     let messages = errors(quote! {
         struct Config {
-            #[optionize(with())]
+            #[optionize(with(from = convert, try_from = convert))]
             value: u32,
         }
     });
@@ -130,7 +130,7 @@ fn attributes_report_all_independent_field_conflicts() {
         messages,
         [
             "`with` requires `as`",
-            "`with` requires `from`, `into`, `try_from`, `try_into`, or `eq`"
+            "`try_from` cannot be combined with `from`",
         ]
     );
 }
@@ -225,7 +225,7 @@ fn skip_accepts_no_options() {
 }
 
 #[test]
-fn conversion_functions_require_as_and_a_direction() {
+fn conversion_functions_require_as() {
     let messages = errors(quote! {
         struct Config {
             #[optionize(with(from = convert))]
@@ -234,16 +234,14 @@ fn conversion_functions_require_as_and_a_direction() {
     });
     assert_eq!(messages, ["`with` requires `as`"]);
 
-    let messages = errors(quote! {
+    // Each function is optional, so there may also be none.
+    let output = parse(quote! {
         struct Config {
             #[optionize(as = u64, with())]
             value: u32,
         }
     });
-    assert_eq!(
-        messages,
-        ["`with` requires `from`, `into`, `try_from`, `try_into`, or `eq`"]
-    );
+    assert!(output.is_ok());
 }
 
 #[test]

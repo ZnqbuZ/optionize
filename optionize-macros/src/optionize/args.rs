@@ -185,19 +185,6 @@ impl FieldArgs {
             if self.r#as.is_none() {
                 errors.push(darling::Error::custom("`with` requires `as`").with_span(&with.span()));
             }
-            if with.from.is_none()
-                && with.into.is_none()
-                && with.try_from.is_none()
-                && with.try_into.is_none()
-                && with.eq.is_none()
-            {
-                errors.push(
-                    darling::Error::custom(
-                        "`with` requires `from`, `into`, `try_from`, `try_into`, or `eq`",
-                    )
-                    .with_span(&with.span()),
-                );
-            }
             for (fallible, plain, option, conflicts) in [
                 ("try_from", "from", &with.try_from, with.from.is_some()),
                 ("try_into", "into", &with.try_into, with.into.is_some()),
