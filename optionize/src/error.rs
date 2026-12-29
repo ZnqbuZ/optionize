@@ -65,7 +65,10 @@ impl Display for TypeInfo {
 pub struct Error {
     /// The subject and the object that the field belongs to.
     pub ty: TypeInfo,
+    /// The field that failed. With [`ErrorKind::Nested`], this is the field that contains the
+    /// nested object. [`path`](Error::path) also returns the fields inside of that.
     pub field: FieldInfo,
+    /// The reason why it failed.
     pub kind: ErrorKind,
 }
 
@@ -165,6 +168,14 @@ impl Display for FieldPath<'_> {
     }
 }
 
+/// The errors that occurred while an object was validated, upgraded, or applied to a subject.
+///
+/// The generated code does not stop at the first field that fails. So there is an [`Error`] for
+/// each of them, and for a nested object, one for each of its errors. The collection
+/// dereferences to the `Vec`, so `errors[0]`, `errors.len()`, and `errors.iter()` work.
+///
+/// [`Display`] groups the errors by their structs. Below each error, it writes the ones that
+/// caused it.
 #[derive(Debug, Default)]
 pub struct ErrorCollection {
     pub errors: Vec<Error>,
