@@ -43,15 +43,51 @@ pub trait TryPatch<Subject>: Sized {
 /// The macro implements this trait for an object if patching with it cannot fail. That is the
 /// case if none of its fields has a fallible conversion, and if all of its nested objects
 /// implement this trait, too.
+///
+/// If you write an object by hand, and patching with it never fails, implement this trait in
+/// addition to [`TryPatch`]. [`patch`](Self::patch) must have the same effect as
+/// [`try_patch`](TryPatch::try_patch), but it has no way to return an error:
+///
+/// ```rust
+/// use optionize::{ErrorCollection, Patch, TryPatch};
+///
+/// struct Port(u16);
+/// struct PortPatch(Option<u16>);
+///
+/// impl TryPatch<Port> for PortPatch {
+///     type Staged = Self;
+///     type PatchErrors = ErrorCollection;
+///
+///     fn stage(self) -> Result<Self, ErrorCollection> {
+///         Ok(self)
+///     }
+///
+///     fn apply(staged: Self, subject: &mut Port) {
+///         if let Some(port) = staged.0 {
+///             subject.0 = port;
+///         }
+///     }
+/// }
+///
+/// impl Patch<Port> for PortPatch {
+///     fn patch(self, subject: &mut Port) {
+///         Self::apply(self, subject);
+///     }
+/// }
+/// ```
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot patch `{Subject}` infallibly",
     label = "patching this type can fail",
     note = "a conversion in `{Self}` or in one of its nested objects can fail; use `try_patch` or `try_load`"
 )]
-pub trait Patch<Subject> {
+pub trait Patch<Subject>: TryPatch<Subject> {
     /// Patches `subject`.
     fn patch(self, subject: &mut Subject);
 }
+
+// A type with `Patch` does not get `TryPatch` automatically. An implementation for all such
+// types would conflict with the generated code (E0119): the macro cannot see whether a nested
+// object implements `Patch`, so it has to generate both traits for the parent.
 
 /// Does the same as [`Patch`] and [`TryPatch`], but is called on the subject:
 /// `subject.load(object)` instead of `object.patch(&mut subject)`.

@@ -98,20 +98,6 @@ fn load_and_downgrade_still_work() {
 }
 
 #[test]
-fn staging_an_object_without_nested_fields_is_the_object_itself() {
-    let mut subject = config().endpoint;
-    let patch = EndpointOptional {
-        host: Some("staged".into()),
-        port: None,
-    };
-    let staged: EndpointOptional = patch.stage().unwrap();
-    // Staging does not touch the subject; applying does.
-    assert_eq!(subject.host, "localhost");
-    <EndpointOptional as TryPatch<Endpoint>>::apply(staged, &mut subject);
-    assert_eq!(subject.host, "staged");
-}
-
-#[test]
 fn a_parent_of_infallible_children_patches_infallibly() {
     // The parent implements `Patch` because its nested object does. The user need not declare
     // this.

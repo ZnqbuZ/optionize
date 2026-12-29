@@ -39,13 +39,13 @@ impl<'s> TryPatch<&'s str> for Object<'s> {
     }
 
     fn apply(staged: Self, subject: &mut &'s str) {
-        staged.patch(subject);
+        *subject = staged.0;
     }
 }
 
 impl<'s> Patch<&'s str> for Object<'s> {
     fn patch(self, subject: &mut &'s str) {
-        *subject = self.0;
+        Self::apply(self, subject);
     }
 }
 

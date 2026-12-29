@@ -665,15 +665,15 @@ fn partial_operations_accept_nested_objects_without_subject_baselines() {
         }
 
         fn apply(staged: Self, subject: &mut Child) {
-            staged.patch(subject);
+            if let Some(value) = staged.value {
+                subject.value = value;
+            }
         }
     }
 
     impl Patch<Child> for ChildPatch {
         fn patch(self, subject: &mut Child) {
-            if let Some(value) = self.value {
-                subject.value = value;
-            }
+            Self::apply(self, subject);
         }
     }
 

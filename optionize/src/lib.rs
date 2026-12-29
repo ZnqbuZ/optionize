@@ -366,7 +366,7 @@
 //! ```
 //!
 //! By default, objects implement [`Merge`], [`Retain`], [`TryPatch`], [`Upgrade`],
-//! and, unless a conversion can fail, [`Patch`]. `partial` leaves out [`Upgrade`],
+//! and, when patching cannot fail, [`Patch`]. `partial` leaves out [`Upgrade`],
 //! for objects that only update existing subjects. Their skipped fields then need
 //! no default:
 //!

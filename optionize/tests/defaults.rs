@@ -318,15 +318,15 @@ mod shared_state {
             Ok(self)
         }
         fn apply(staged: Self, subject: &mut u32) {
-            staged.patch(subject);
+            if let Some(value) = staged.value.get() {
+                *subject = value;
+            }
         }
     }
 
     impl Patch<u32> for Object {
         fn patch(self, subject: &mut u32) {
-            if let Some(value) = self.value.get() {
-                *subject = value;
-            }
+            Self::apply(self, subject);
         }
     }
 

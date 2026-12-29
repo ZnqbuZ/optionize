@@ -1,6 +1,5 @@
-use core::error::Error;
-
 use crate::Same;
+use core::error::Error;
 
 /// Turns an object into the complete subject, if no required field is missing.
 ///

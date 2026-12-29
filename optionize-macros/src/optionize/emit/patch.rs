@@ -10,42 +10,6 @@ impl Mapping {
     /// `Staged`.
     pub fn try_patch(&self) -> TokenStream {
         let krate = &self.krate;
-        let Types {
-            Subject, Source, ..
-        } = &self.types;
-        let header = {
-            span!(self.span);
-            q! { #krate::TryPatch<#Subject> for #Source }
-        };
-        // Every nested object has to implement `TryPatch`, even if patching with it never
-        // fails, since the macro cannot see whether that is the case. The implementation of
-        // `Patch` adds its own bounds.
-        let bounds = self
-            .fallible_bounds("TryPatch", "PatchErrors")
-            .chain(self.upgrade_bounds())
-            .collect::<Vec<_>>();
-        if !self.managed().any(|field| field.managed.is_fallible()) {
-            // Nothing can fail, so `stage` returns the object itself.
-            span!(self.span);
-            return self.implement(
-                &self.params.source,
-                header,
-                bounds,
-                q! {
-                    type Staged = Self;
-                    type PatchErrors = #krate::ErrorCollection;
-                    #[inline]
-                    fn stage(self) -> ::core::result::Result<Self, #krate::ErrorCollection> {
-                        ::core::result::Result::Ok(self)
-                    }
-                    #[inline]
-                    fn apply(staged: Self, subject: &mut #Subject) {
-                        <Self as #krate::Patch<#Subject>>::patch(staged, subject)
-                    }
-                },
-            );
-        }
-
         // The fields of this struct. For a nested object, this is what its own `stage` returns.
         // For any other field, it is the new value for the subject.
         let fields = self.managed().map(|field| {
@@ -140,8 +104,12 @@ impl Mapping {
         });
 
         span!(self.span);
+        let Types {
+            Subject, Source, ..
+        } = &self.types;
         let Staged = &self.hidden.Staged;
         let (impl_generics, type_generics, _) = self.params.source.split_for_impl();
+        let bounds = self.stage_bounds().collect::<Vec<_>>();
 
         let declaration = {
             let where_clause = where_clause(&self.params.source, bounds.clone());
@@ -159,29 +127,34 @@ impl Mapping {
             }
         };
 
-        let implementation = self.implement(&self.params.source, header, bounds, {
-            let locals = self
-                .managed()
-                .map(|FieldView { field, .. }| &field.local)
-                .collect::<Vec<_>>();
-            q! {
-                type Staged = #Staged #type_generics;
-                type PatchErrors = #krate::ErrorCollection;
-                #[inline]
-                fn stage(self) -> ::core::result::Result<Self::Staged, Self::PatchErrors> {
-                    #stage
-                    ::core::result::Result::Ok(#Staged {
-                        #(#locals: #locals,)*
-                        __marker: ::core::marker::PhantomData,
-                    })
+        let implementation = self.implement(
+            &self.params.source,
+            q! { #krate::TryPatch<#Subject> for #Source },
+            bounds,
+            {
+                let locals = self
+                    .managed()
+                    .map(|FieldView { field, .. }| &field.local)
+                    .collect::<Vec<_>>();
+                q! {
+                    type Staged = #Staged #type_generics;
+                    type PatchErrors = #krate::ErrorCollection;
+                    #[inline]
+                    fn stage(self) -> ::core::result::Result<Self::Staged, Self::PatchErrors> {
+                        #stage
+                        ::core::result::Result::Ok(#Staged {
+                            #(#locals: #locals,)*
+                            __marker: ::core::marker::PhantomData,
+                        })
+                    }
+                    #[inline]
+                    fn apply(staged: Self::Staged, subject: &mut #Subject) {
+                        let #Staged { #(#locals,)* .. } = staged;
+                        #(#apply)*
+                    }
                 }
-                #[inline]
-                fn apply(staged: Self::Staged, subject: &mut #Subject) {
-                    let #Staged { #(#locals,)* .. } = staged;
-                    #(#apply)*
-                }
-            }
-        });
+            },
+        );
 
         q! {
             #declaration
@@ -197,32 +170,8 @@ impl Mapping {
         {
             return TokenStream::new();
         }
-        let krate = &self.krate;
-        let fields = self.managed().map(|field| {
-            span!(field.span);
-            let (Type, member) = (&field.Type, &field.member.subject);
-            field.map(
-                |value| match field.managed.nest() {
-                    Some(Nest) => {
-                        let patch = field.traits.function(
-                            self.ownership.apply_to_type(Nest),
-                            pq! { #krate::Patch<#Type> },
-                            "patch",
-                        );
-                        q! { { #patch(#value, &mut subject.#member); } }
-                    }
-                    // The conversion cannot fail, so this code does not use the variable
-                    // `errors`, which does not exist here.
-                    None => {
-                        let value = field.upgrade(value, |_, value| value);
-                        q! { { subject.#member = #value; } }
-                    }
-                },
-                q! { {} },
-            )
-        });
-
         span!(self.span);
+        let krate = &self.krate;
         let Types {
             Subject, Source, ..
         } = &self.types;
@@ -231,17 +180,22 @@ impl Mapping {
             q! { #krate::Patch<#Subject> for #Source },
             // Every nested object has to implement `Patch` as well. The bound has a `for<'v>`,
             // so that it is no error if one does not. The parent then just does not implement
-            // `Patch` either. See `Hidden::binder`.
+            // `Patch` either. See `Hidden::binder`. The other bounds are those of `TryPatch`,
+            // which `Patch` requires.
             self.managed()
                 .filter_map(|field| {
                     let Nest = self.ownership.apply_to_type(field.managed.nest()?);
                     let (Type, span, lifetime) = (&field.Type, field.span, &self.hidden.binder);
                     Some(pqs! { span => for<#lifetime> #Nest: #krate::Patch<#Type> })
                 })
-                .chain(self.upgrade_bounds()),
+                .chain(self.stage_bounds()),
+            // There is never an error here: the object has no conversion that can fail, and its
+            // nested objects implement `Patch`, which promises the same.
             q! {
                 #[inline]
-                fn patch(self, subject: &mut #Subject) { #(#fields)* }
+                fn patch(self, subject: &mut #Subject) {
+                    <Self as #krate::TryPatch<#Subject>>::try_patch(self, subject).unwrap();
+                }
             },
         )
     }

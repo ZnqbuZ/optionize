@@ -131,6 +131,15 @@ impl Mapping {
             .flatten()
     }
 
+    /// Returns the bounds of the implementation of `TryPatch`.
+    fn stage_bounds(&self) -> impl Iterator<Item = WherePredicate> {
+        // Every nested object has to implement `TryPatch`, even if patching with it never
+        // fails, since the macro cannot see whether that is the case. The implementation of
+        // `Patch` adds its own bounds.
+        self.fallible_bounds("TryPatch", "PatchErrors")
+            .chain(self.upgrade_bounds())
+    }
+
     /// Generates code that computes the values of all fields, and returns the errors of all of
     /// them.
     ///
