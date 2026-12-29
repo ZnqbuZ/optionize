@@ -385,8 +385,7 @@ impl Mapping {
             default: args.default.map(|default| {
                 let traits = Traits {
                     krate: krate.clone(),
-                    index: 0,
-                    has_lifetimes: false,
+                    copy: None,
                     span: default.span(),
                 };
                 default.map(|default| traits.default(&Subject, default))

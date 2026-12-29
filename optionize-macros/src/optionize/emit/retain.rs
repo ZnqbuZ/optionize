@@ -44,7 +44,7 @@ impl Mapping {
                 // An expression that is true if `value`, the update in the patch, equals
                 // `baseline`, the value in the baseline.
                 let same = {
-                    let (Type, index) = (&field.Type, field.traits.index);
+                    let (Type, index) = (&field.Type, field.index);
                     // Always call the copy of `PartialEq` here. If the field is a function
                     // pointer, a direct call of `PartialEq::eq` triggers the lint
                     // `unpredictable_function_pointer_comparisons` in the user's crate.
@@ -115,7 +115,7 @@ impl Mapping {
                 // so that it is no error if a type cannot be compared. The struct then just
                 // does not implement `Baseline`. See `Hidden::binder`.
                 self.managed().flat_map(|field| {
-                    let (Type, index, span) = (&field.Type, field.traits.index, field.span);
+                    let (Type, index, span) = (&field.Type, field.index, field.span);
                     let binder = &self.hidden.binder;
                     let PartialEq = field
                         .traits

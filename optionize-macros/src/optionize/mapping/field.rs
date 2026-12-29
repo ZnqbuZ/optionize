@@ -14,6 +14,8 @@ use crate::optionize::utils::{call, contains, format, is_lifetime, located_at, s
 pub struct FieldIr {
     /// The type of the field in the subject. The type in the object is in `managed`.
     pub Type: Type,
+    /// The position of the field in the subject.
+    pub index: usize,
     /// Writes the paths of the traits that the two types of the field have to implement.
     pub traits: Traits,
     /// The name of the field in both structs, or its index in a tuple struct.
@@ -257,8 +259,7 @@ impl FieldIr {
         }
         let traits = Traits {
             krate: context.krate.clone(),
-            index,
-            has_lifetimes: contains(q! { #Type #Object }, is_lifetime),
+            copy: contains(q! { #Type #Object }, is_lifetime).then_some(index),
             span,
         };
         let value = match (Nest, Converted) {
@@ -390,6 +391,7 @@ impl FieldIr {
                     ))),
                 },
                 Type,
+                index,
                 traits,
                 lints,
                 span,

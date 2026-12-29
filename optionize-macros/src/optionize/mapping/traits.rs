@@ -14,11 +14,10 @@ use crate::optionize::utils::{located_at, span};
 /// crate explains what the copies are for.
 pub struct Traits {
     pub krate: Crate,
-    /// The position of the field in the subject. The copies have it as a parameter, so that
-    /// each field has its own bounds.
-    pub index: usize,
-    /// Whether one of the types contains a lifetime.
-    pub has_lifetimes: bool,
+    /// The position of the field in the subject. The copies have it as a parameter, so that each
+    /// field has its own bounds. If none of the types contains a lifetime, this is `None`, and
+    /// the paths are those of the original traits.
+    pub copy: Option<usize>,
     pub span: Span,
 }
 
@@ -29,11 +28,11 @@ impl Traits {
     /// The copy would work in any case, but the original is easier to understand in error
     /// messages and in the documentation of the user's crate.
     pub fn disambiguate(&self, Trait: Path) -> Path {
-        if !self.has_lifetimes {
+        let Some(index) = self.copy else {
             return Trait;
-        }
+        };
         span!(self.span);
-        let (krate, index) = (located_at(&self.krate, self.span), &self.index);
+        let krate = located_at(&self.krate, self.span);
         let Some(PathSegment { ident, arguments }) = Trait.segments.last() else {
             return Trait;
         };
@@ -52,7 +51,7 @@ impl Traits {
         let name = format_ident!(
             "{}{name}",
             // The functions of the copies have a prefix.
-            if self.has_lifetimes {
+            if self.copy.is_some() {
                 "__optionize_"
             } else {
                 ""
