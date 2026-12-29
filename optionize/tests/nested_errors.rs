@@ -155,7 +155,7 @@ fn paths_lead_through_renamed_fields_to_the_cause() {
 
     #[optionized]
     struct Branch<'p>(
-        #[optionize(nest)] Leaf,
+        #[optionize(nest)] Option<Leaf>,
         #[optionize(nest = "Object<'p>")] &'p str,
     );
 
@@ -167,10 +167,10 @@ fn paths_lead_through_renamed_fields_to_the_cause() {
 
     let root = |port: &str, host: Option<&str>, text| RootOptional {
         child: Some(BranchOptional(
-            Some(LeafOptional {
+            Some(Some(LeafOptional {
                 port_text: Some(port.into()),
                 host: host.map(Into::into),
-            }),
+            })),
             Some(Object(text)),
         )),
     };

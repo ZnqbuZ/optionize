@@ -1,5 +1,6 @@
-use crate::Same;
 use core::error::Error;
+
+use crate::Same;
 
 /// Turns an object into the complete subject, if no required field is missing.
 ///
@@ -183,6 +184,49 @@ pub trait Downgrade<Object>: Sized {
     fn downgrade<_Object: Same<Object>>(self) -> Object
     where
         Object: Same<_Object>;
+}
+
+/// For nested fields of the type `Option<Child>`. An object that is `None` is complete, and the
+/// subject becomes `None` as well.
+impl<Subject, Object> Upgrade<Option<Subject>> for Option<Object>
+where
+    Object: Upgrade<Subject>,
+    <Object::UpgradeErrors as IntoIterator>::Item: 'static,
+{
+    type UpgradeErrors = Object::UpgradeErrors;
+
+    fn validate<_Subject>(&self) -> Result<(), Self::UpgradeErrors> {
+        self.as_ref().map_or(Ok(()), Object::validate)
+    }
+
+    fn upgrade<_Subject>(self) -> Result<Option<Subject>, Self::UpgradeErrors> {
+        self.map(Object::upgrade).transpose()
+    }
+}
+
+/// For nested fields of the type `Option<Child>` in a borrowed object. The `&Option<Object>`
+/// becomes an `Option<&Object>`, which then uses the implementation above.
+impl<'o, Subject, Object> Upgrade<Option<Subject>> for &'o Option<Object>
+where
+    &'o Object: Upgrade<Subject>,
+    <<&'o Object as Upgrade<Subject>>::UpgradeErrors as IntoIterator>::Item: 'static,
+{
+    type UpgradeErrors = <&'o Object as Upgrade<Subject>>::UpgradeErrors;
+
+    fn validate<_Subject>(&self) -> Result<(), Self::UpgradeErrors> {
+        self.as_ref().validate()
+    }
+
+    fn upgrade<_Subject>(self) -> Result<Option<Subject>, Self::UpgradeErrors> {
+        self.as_ref().upgrade()
+    }
+}
+
+/// For nested fields of the type `Option<Child>`.
+impl<Subject: Downgrade<Object>, Object> Downgrade<Option<Object>> for Option<Subject> {
+    fn downgrade<_Object>(self) -> Option<Object> {
+        self.map(Subject::downgrade)
+    }
 }
 
 /// The copies of [`Upgrade`] and [`Downgrade`] for bounds on nested structs. [`crate::field`]

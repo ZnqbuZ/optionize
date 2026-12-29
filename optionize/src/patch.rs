@@ -1,5 +1,6 @@
 use core::error::Error;
 
+use crate::Upgrade;
 use crate::bounds::Is;
 
 /// Patches a subject in two steps, so that a patch that fails leaves the subject unchanged.
@@ -20,19 +21,22 @@ pub trait TryPatch<Subject>: Sized {
     ///
     /// Each error must be `Send + Sync + 'static`, because the parent of a nested object stores
     /// it as the source of its own error. The collection itself may borrow. The same applies to
-    /// [`Upgrade::UpgradeErrors`](crate::Upgrade::UpgradeErrors).
+    /// [`Upgrade::UpgradeErrors`].
     type PatchErrors: IntoIterator<Item: Error + Send + Sync + 'static>;
 
     /// Prepares the patch for `subject`, without changing it.
     ///
-    /// Whether this fails can depend on the subject.
+    /// Whether this fails can depend on the subject: if an optional nested struct is `None`,
+    /// the patch has to create it, which is only possible with a complete object.
     fn stage(self, subject: &Subject) -> Result<Self::Staged, Self::PatchErrors>;
 
     /// Writes the result of [`stage`](Self::stage) into the subject.
     ///
     /// `subject` should be the one that was passed to `stage`, as
     /// [`try_patch`](Self::try_patch) does. This is not checked, and `apply` does what `stage`
-    /// has decided for the other subject.
+    /// has decided for the other subject. This only makes a difference for optional nested
+    /// structs. If `stage` has decided to patch one, and it is `None` in this subject, it stays
+    /// `None`. If `stage` has created a new one, it replaces the one in this subject.
     fn apply(staged: Self::Staged, subject: &mut Subject);
 
     /// Patches `subject`, or returns the errors and leaves it unchanged.
@@ -50,7 +54,8 @@ pub trait TryPatch<Subject>: Sized {
 ///
 /// The macro implements this trait for an object if patching with it cannot fail. That is the
 /// case if none of its fields has a fallible conversion, and if all of its nested objects
-/// implement this trait, too.
+/// implement this trait, too. An object that nests an optional struct does not implement it,
+/// because creating that struct can fail.
 ///
 /// If you write an object by hand, and patching with it never fails, implement this trait in
 /// addition to [`TryPatch`]. [`patch`](Self::patch) must have the same effect as
@@ -86,7 +91,7 @@ pub trait TryPatch<Subject>: Sized {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot patch `{Subject}` infallibly",
     label = "patching this type can fail",
-    note = "a conversion in `{Self}` or in one of its nested objects can fail; use `try_patch` or `try_load`"
+    note = "a conversion can fail, or an optional nested struct may have to be created, in `{Self}` or in one of its nested objects; use `try_patch` or `try_load`"
 )]
 pub trait Patch<Subject>: TryPatch<Subject> {
     /// Patches `subject`.
@@ -142,6 +147,100 @@ pub trait Load<Object>: TryLoad<Object> + Is<Object, Type: Patch<Self>> {
 }
 
 impl<Subject: TryLoad<Object>, Object: Patch<Subject>> Load<Object> for Subject {}
+
+/// The result of [`TryPatch::stage`] for an optional subject. It tells [`TryPatch::apply`] what
+/// to do.
+#[doc(hidden)]
+pub enum StagedOption<Staged, Subject> {
+    /// Set the subject to `None`.
+    Clear,
+    /// Patch the subject, which is `Some`.
+    Patch(Staged),
+    /// Set the subject to `Some` with this value.
+    Create(Subject),
+}
+
+/// For nested fields of the type `Option<Child>`.
+///
+/// - `None` sets the subject to `None`.
+/// - `Some(object)` patches the subject if it is `Some`.
+/// - If the subject is `None`, `Some(object)` creates it by upgrading the object. This fails if
+///   the object is not complete.
+impl<Subject, Object> TryPatch<Option<Subject>> for Option<Object>
+where
+    Object: TryPatch<Subject, PatchErrors: From<<Object as Upgrade<Subject>>::UpgradeErrors>>
+        + Upgrade<Subject>,
+    <<Object as TryPatch<Subject>>::PatchErrors as IntoIterator>::Item: 'static,
+{
+    type Staged = StagedOption<Object::Staged, Subject>;
+    type PatchErrors = Object::PatchErrors;
+
+    fn stage(self, subject: &Option<Subject>) -> Result<Self::Staged, Self::PatchErrors> {
+        Ok(match (self, subject) {
+            (None, _) => StagedOption::Clear,
+            (Some(object), Some(subject)) => StagedOption::Patch(object.stage(subject)?),
+            (Some(object), None) => StagedOption::Create(object.upgrade()?),
+        })
+    }
+
+    fn apply(staged: Self::Staged, subject: &mut Option<Subject>) {
+        match (staged, subject) {
+            (StagedOption::Clear, subject) => *subject = None,
+            (StagedOption::Create(value), subject) => *subject = Some(value),
+            (StagedOption::Patch(staged), Some(subject)) => Object::apply(staged, subject),
+            // `stage` has seen a subject that is `Some`, but this one is `None`, so the caller
+            // has passed two different subjects. There is nothing to patch.
+            (StagedOption::Patch(_), None) => {}
+        }
+    }
+}
+
+/// For nested fields of the type `Option<Child>` in a borrowed object. The `&Option<Object>`
+/// becomes an `Option<&Object>`, which then uses the implementation above.
+impl<'o, Subject, Object> TryPatch<Option<Subject>> for &'o Option<Object>
+where
+    &'o Object: TryPatch<Subject, PatchErrors: From<<&'o Object as Upgrade<Subject>>::UpgradeErrors>>
+        + Upgrade<Subject>,
+    <<&'o Object as TryPatch<Subject>>::PatchErrors as IntoIterator>::Item: 'static,
+{
+    type Staged = <Option<&'o Object> as TryPatch<Option<Subject>>>::Staged;
+    type PatchErrors = <&'o Object as TryPatch<Subject>>::PatchErrors;
+
+    fn stage(self, subject: &Option<Subject>) -> Result<Self::Staged, Self::PatchErrors> {
+        self.as_ref().stage(subject)
+    }
+
+    fn apply(staged: Self::Staged, subject: &mut Option<Subject>) {
+        <Option<&'o Object> as TryPatch<Option<Subject>>>::apply(staged, subject);
+    }
+}
+
+/// For calls of `try_load` on an `Option<Subject>`. Nested fields only need [`TryPatch`].
+impl<Subject, Object> TryLoad<Option<Object>> for Option<Subject>
+where
+    Subject: TryLoad<Object>,
+    Option<Object>: TryPatch<Option<Subject>>,
+{
+}
+
+// The same for a borrowed object. This requires that `&Option<Object>` implements
+// `TryPatch<Option<Subject>>`.
+//
+// [`Is`] turns that into a bound on `Subject`. Otherwise, the compiler fails with an endless
+// recursion (E0275) if `try_load` is called on a subject whose type is not known yet, as in
+// `let mut subject = None;`. It then checks whether `&Option<_>` implements
+// `TryPatch<Option<_>>`. The implementation for `&Option<Object>` above fits, but only if
+// `&Object` implements `TryPatch` as well. As `Object` is not known, the compiler tries
+// `Option<_>` for it, and starts again.
+//
+// If the bound is on `Subject`, the unknown type is the one that has to implement the trait. In
+// that case, the compiler does not guess and waits until it knows the type.
+impl<'o, Subject, Object> TryLoad<&'o Option<Object>> for Option<Subject> where
+    Subject: TryLoad<&'o Object>
+        + Is<&'o Option<Object>, Type = &'o Option<Object>>
+        + Is<&'o Option<Object>, Type: TryPatch<Option<Subject>>>
+{
+}
 
 /// The copies of [`TryPatch`] and [`Patch`] for bounds on nested objects. [`crate::field`]
 /// explains why copies are needed.

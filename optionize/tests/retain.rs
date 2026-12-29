@@ -822,8 +822,12 @@ fn hand_written_patches_reuse_the_baselines_of_a_generated_object() {
         title: None,
     }));
 
-    // Also in generic code.
+    // Also in generic code, and if the patch and the baseline are `Option`s.
     assert!(!retain_generic(&mut same(), &values()));
+    assert!(!Some(same()).retain(&Some(values())));
+    assert!(!Some(same()).retain(&Some(same())));
+    assert!(Some(changed).retain(&Some(values())));
+    assert!(Some(same()).retain(&None::<Values>));
 }
 
 #[test]
@@ -1160,6 +1164,8 @@ fn nothing_is_left_of_a_patch_that_retains_nothing() {
         second: Leaf<'b>,
         #[optionize(flatten, nest)]
         third: Alias<'a>,
+        #[optionize(nest)]
+        fourth: Option<Leaf<'static>>,
     }
 
     let value = String::from("same");
@@ -1168,9 +1174,13 @@ fn nothing_is_left_of_a_patch_that_retains_nothing() {
         first: leaf.clone(),
         second: leaf.clone(),
         third: leaf,
+        fourth: Some(Leaf { value: "same" }),
     };
     let mut patch = tree.clone().downgrade();
     assert!(!patch.is_empty());
     assert!(!patch.retain(&tree));
     assert!(patch.is_empty());
+    // Removing the nested struct is an update.
+    patch.fourth = Some(None);
+    assert!(!patch.is_empty());
 }

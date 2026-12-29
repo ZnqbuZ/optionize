@@ -44,6 +44,7 @@ CASES = {
     "as_missing_from": ("the trait bound `Seconds: From<Timeout>` is not satisfied", "[optionize(as = Seconds)]"),
     "try_from_missing": ("the trait bound `Port: TryFrom<Raw>` is not satisfied", "[optionize(as = Raw, with(try_from))]"),
     "downgrade_one_way": ("trait bound `u64: From<Duration>` was not satisfied", "downgrade"),
+    "nullable_load": ("the method `load` exists for struct `Config`, but its trait bounds were not satisfied", "load"),
     "retain_incomparable": ("can't compare `Connection` with `Connection`", "current"),
     "retain_unrelated": ("`ConfigOptional` cannot be compared with `u16`", "port"),
     "nest_unknown": ("`Child` does not declare a mapping", "[optionize(nest)]"),

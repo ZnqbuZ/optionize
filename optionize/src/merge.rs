@@ -18,6 +18,27 @@ pub trait Merge<Subject>: Sized {
     fn merge(&mut self, other: Self);
 }
 
+/// For nested fields of the type `Option<Child>`.
+impl<Subject, Object: Merge<Subject>> Merge<Option<Subject>> for Option<Object> {
+    /// Always `false`, because both values are updates: `None` removes the subject, and `Some`
+    /// creates it if there is none.
+    fn is_empty(&self) -> bool {
+        false
+    }
+
+    /// Merges two `Some` with each other. Otherwise, `other` replaces `self`.
+    ///
+    /// So if `self` is `None` and `other` is `Some`, only the patch in `other` remains.
+    /// Applying one after the other would remove the subject and then create a new one, but a
+    /// single `Option<Object>` cannot express that.
+    fn merge(&mut self, other: Self) {
+        match (self, other) {
+            (Some(this), Some(other)) => this.merge(other),
+            (this, other) => *this = other,
+        }
+    }
+}
+
 /// The copy of [`Merge`] for bounds on nested objects. [`crate::field`] explains why copies are
 /// needed.
 pub mod nested {

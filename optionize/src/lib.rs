@@ -560,10 +560,58 @@
 //! assert!(patch.fallback.port.is_none());
 //! ```
 //!
-//! Upgrading validates every supplied child recursively. An absent optional child
-//! is a missing field; a flattened child is always validated. In a partial baseline,
-//! an absent child is unknown, so even an explicitly supplied empty child patch is
+//! Upgrading validates every supplied child recursively. An omitted child is a
+//! missing field; a flattened child is always validated. In a partial baseline, an
+//! omitted child is unknown, so even an explicitly supplied empty child patch is
 //! retained when compared with it.
+//!
+//! ### Optional children
+//!
+//! A field of type `Option<Child>` nests as well. Its update can leave, clear, patch,
+//! or create the child:
+//!
+//! | Patch value | The subject has a child | The subject has none |
+//! | --- | --- | --- |
+//! | `None` | Leave it unchanged | Leave it absent |
+//! | `Some(None)` | Remove it | Leave it absent |
+//! | `Some(Some(patch))` | Patch it | Create it by upgrading `patch` |
+//!
+//! Creating a child fails when its patch is incomplete. The parent therefore
+//! implements [`TryPatch`] but not [`Patch`], and the nested object needs [`Upgrade`],
+//! whose errors convert into those of its [`TryPatch`]. A failure leaves the whole
+//! subject unchanged.
+//!
+//! ```rust
+//! use optionize::{optionized, TryLoad};
+//!
+//! #[optionized]
+//! struct Tls { cert: String, port: u16 }
+//! #[optionized]
+//! struct Config {
+//!     #[optionize(nest)]
+//!     tls: Option<Tls>,
+//! }
+//!
+//! let port = |port| ConfigOptional {
+//!     tls: Some(Some(TlsOptional { cert: None, port: Some(port) })),
+//! };
+//! let mut config = Config { tls: None };
+//! assert!(config.try_load(port(443)).is_err()); // Nothing supplies the certificate.
+//!
+//! config.try_load(ConfigOptional {
+//!     tls: Some(Some(TlsOptional { cert: Some("node.pem".into()), port: Some(443) })),
+//! }).unwrap();
+//! config.try_load(port(8443)).unwrap();
+//! let tls = config.tls.as_ref().unwrap();
+//! assert_eq!((tls.cert.as_str(), tls.port), ("node.pem", 8443));
+//!
+//! config.try_load(ConfigOptional { tls: Some(None) }).unwrap();
+//! assert!(config.tls.is_none());
+//! ```
+//!
+//! An object cannot say "clear, then patch", so merging a child's patch into an
+//! earlier clear keeps only the patch. A child that exists is then patched instead of
+//! replaced.
 //!
 //! ## Converted fields
 //!
@@ -1319,6 +1367,8 @@ extern crate self as optionize;
 ///   declared field already supplies the object type, so `nest` stands for the nested subject:
 ///   the one that the object declares, or the type written here.
 ///   A written type needs its generic arguments, and strings do not substitute `{}`.
+///   A field of type `Option<Child>` nests `Option<ChildOptional>`, whose patch may also clear
+///   or create the child; the parent then lacks `Patch`.
 /// - `as = Type` or `as = "Type"`: Maps this field to a different type in the generated object,
 ///   such as a tuple or an array; quote types that are not expressions, such as `"&'static str"`.
 ///   The two types must convert into each other with `From`, unless `with` supplies functions:

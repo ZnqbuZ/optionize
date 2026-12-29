@@ -32,3 +32,7 @@ impl<Value> Optional for Option<Value> {
 pub trait Mapped {
     type Other;
 }
+
+impl<Value: Mapped> Mapped for Option<Value> {
+    type Other = Option<Value::Other>;
+}

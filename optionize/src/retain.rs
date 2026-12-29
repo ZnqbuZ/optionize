@@ -51,6 +51,36 @@ pub trait Baseline<Subject, Object> {
     fn trim(&self, patch: &mut Object) -> bool;
 }
 
+/// For nested fields of the type `Option<Child>`.
+impl<Subject, Patch: Retain<Subject>> Retain<Option<Subject>> for Option<Patch> {
+    type Object = Self;
+
+    fn retain(&mut self, baseline: &(impl Baseline<Option<Subject>, Self> + ?Sized)) -> bool {
+        baseline.trim(self)
+    }
+}
+
+/// For nested fields of the type `Option<Child>`.
+///
+/// `Known` is the subject or the object. This cannot be split into one implementation for each
+/// of them, because the compiler would consider the two as overlapping.
+impl<Subject, Patch, Known> Baseline<Option<Subject>, Option<Patch>> for Option<Known>
+where
+    Patch: Retain<Subject>,
+    Known: Baseline<Subject, Patch::Object>,
+{
+    fn trim(&self, patch: &mut Option<Patch>) -> bool {
+        match (self, patch) {
+            (Some(known), Some(patch)) => patch.retain(known),
+            (None, None) => false,
+            // If the baseline is `None`, the patch creates the subject and needs all of its
+            // fields for that. If the patch is `None`, it removes the subject. Either way, the
+            // whole patch remains.
+            _ => true,
+        }
+    }
+}
+
 /// The copy of [`Retain`] for bounds on nested objects. [`crate::field`] explains why copies
 /// are needed.
 pub mod nested {

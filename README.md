@@ -191,7 +191,9 @@ fn main() {
 }
 ```
 
-Nested patches also merge, retain changes, and validate recursively.
+Nested patches also merge, retain changes, and validate recursively. An optional
+child such as `Option<Database>` nests too: its patch can then also remove the
+child, or create it when the patch is complete.
 
 ### Keep only changes
 

@@ -69,6 +69,41 @@ fn nested_objects() {
 }
 
 #[test]
+fn optional_nested_objects() {
+    #[optionized]
+    struct Parent<'a, 'b> {
+        #[optionize(nest)]
+        first: Option<Child<'a>>,
+        #[optionize(nest)]
+        second: Option<Child<'b>>,
+    }
+
+    let first = String::from("first");
+    let created = {
+        let second = String::from("second");
+        let full = || Parent {
+            first: Some(Child { name: &first }),
+            second: Some(Child { name: &second }),
+        };
+        let mut current = Parent {
+            first: None,
+            second: None,
+        };
+        let incomplete = ParentOptional {
+            first: Some(Some(ChildOptional { name: None })),
+            second: Some(Some(ChildOptional { name: None })),
+        };
+        assert_eq!(current.try_load(incomplete).unwrap_err().len(), 2);
+        assert!(full().downgrade().retain(&current));
+        current.try_load(full().downgrade()).unwrap();
+        assert!(!full().downgrade().retain(&current));
+        assert_eq!(current.second, full().second);
+        current.first
+    };
+    assert_eq!(created, Some(Child { name: "first" }));
+}
+
+#[test]
 fn nested_objects_with_static_lifetimes_and_aliases() {
     type Other<'a> = Child<'a>;
     type Fixed = Child<'static>;

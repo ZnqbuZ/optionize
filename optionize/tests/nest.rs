@@ -1,7 +1,7 @@
 //! `nest` without a type. The macro then uses the object that the nested struct declares with
 //! its own `#[optionized]`.
 
-use optionize::{Downgrade, Load, Merge, Retain, Upgrade, optionized};
+use optionize::{Downgrade, Load, Merge, Retain, TryLoad, Upgrade, optionized};
 
 mod model {
     use optionize::optionized;
@@ -118,10 +118,11 @@ mod wire {
     }
 }
 
+type Maybe<Value> = Option<Value>;
 type Address = wire::Endpoint<u16>;
 
 /// The parent finds the objects although they are not imported and have other names than its
-/// own object would suggest, and although the type of its field is an alias.
+/// own object would suggest, and although the types of its fields are aliases.
 #[test]
 fn the_nested_type_declares_its_object() {
     #[optionized]
@@ -129,15 +130,22 @@ fn the_nested_type_declares_its_object() {
     struct Service {
         #[optionize(nest)]
         address: Address,
+        #[optionize(nest)]
+        fallback: Maybe<Address>,
     }
 
     let mut service = Service {
         address: wire::Endpoint { port: 1 },
+        fallback: None,
     };
-    service.load(ServiceOptional {
-        address: Some(wire::EndpointPatch { port: Some(2) }),
-    });
-    assert_eq!(service.address.port, 2);
+    service
+        .try_load(ServiceOptional {
+            address: Some(wire::EndpointPatch { port: None }),
+            fallback: Some(Some(wire::EndpointPatch { port: Some(2) })),
+        })
+        .unwrap();
+    assert_eq!(service.address.port, 1);
+    assert_eq!(service.fallback, Some(wire::Endpoint { port: 2 }));
 }
 
 /// With `object = ...`, `nest` needs no type either.

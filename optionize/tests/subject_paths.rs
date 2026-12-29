@@ -377,6 +377,7 @@ fn nested_objects_with_parameters_compare_with_every_baseline() {
     struct Tree<'v, Value> {
         leaf: Leaf<'v, Value>,
         aliased: Leaf<'v, Value>,
+        optional: Option<Leaf<'v, Value>>,
     }
 
     #[optionized]
@@ -386,6 +387,8 @@ fn nested_objects_with_parameters_compare_with_every_baseline() {
         leaf: Option<LeafOptional<'v, Value>>,
         #[optionize(nest = "Leaf<'v, Value>")]
         aliased: Maybe<LeafOptional<'v, Value>>,
+        #[optionize(nest = "Option<Leaf<'v, Value>>")]
+        optional: Option<Option<LeafOptional<'v, Value>>>,
     }
 
     let name = String::from("name");
@@ -393,6 +396,7 @@ fn nested_objects_with_parameters_compare_with_every_baseline() {
     let tree = |value| Tree {
         leaf: leaf(value),
         aliased: leaf(value),
+        optional: Some(leaf(value)),
     };
     let patch = |value| -> TreePatch<'_, u32> { tree(value).downgrade() };
 
@@ -400,7 +404,7 @@ fn nested_objects_with_parameters_compare_with_every_baseline() {
     assert!(!patch(1).retain(&patch(1)));
     let mut changed = patch(2);
     assert!(changed.retain(&tree(1)));
-    for leaf in [changed.leaf, changed.aliased] {
+    for leaf in [changed.leaf, changed.aliased, changed.optional.unwrap()] {
         let LeafOptional { name, value } = leaf.unwrap();
         assert_eq!((name, value), (None, Some(2)));
     }
