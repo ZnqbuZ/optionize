@@ -1,6 +1,7 @@
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
+use core::any::type_name;
 use core::error::Error as _;
 use core::fmt::{self, Display};
 use core::ops::{Deref, DerefMut};
@@ -23,10 +24,34 @@ impl Display for FieldInfo {
     }
 }
 
+/// The names of a subject and its object, as [`type_name`] returns them.
+///
+/// The exact text can change with the version of the compiler. So do not compare the names with
+/// a string, but with the result of [`TypeInfo::of`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TypeInfo {
     pub subject: &'static str,
     pub object: &'static str,
+}
+
+impl TypeInfo {
+    /// Returns the names of these two types, for example to check which mapping an error comes
+    /// from:
+    ///
+    /// ```rust
+    /// use optionize::{optionized, TypeInfo, Upgrade};
+    /// #[optionized]
+    /// struct Server { port: u16 }
+    ///
+    /// let errors = ServerOptional { port: None }.validate().unwrap_err();
+    /// assert_eq!(*errors[0].ty(), TypeInfo::of::<Server, ServerOptional>());
+    /// ```
+    pub fn of<Subject: ?Sized, Object: ?Sized>() -> Self {
+        Self {
+            subject: type_name::<Subject>(),
+            object: type_name::<Object>(),
+        }
+    }
 }
 
 impl Display for TypeInfo {

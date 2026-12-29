@@ -168,15 +168,15 @@ fn object_arguments_survive_expression_macro_forwarding() {
 }
 
 #[test]
-fn validate_reports_qualified_object_paths() {
+fn errors_name_the_types_of_the_call() {
     for (errors, object) in [
         (
             wire::Named::<u32> { value: None }.validate().unwrap_err(),
-            "crate::wire::Named<Value>",
+            "::wire::Named<u32>",
         ),
         (
             wire::Bare::<u32> { value: None }.validate().unwrap_err(),
-            "crate::wire::Bare::<Value>",
+            "::wire::Bare<u32>",
         ),
     ] {
         let [
@@ -192,7 +192,7 @@ fn validate_reports_qualified_object_paths() {
         else {
             panic!("unexpected errors: {errors:?}");
         };
-        assert_eq!(ty.object.replace(' ', ""), object);
+        assert!(ty.object.ends_with(object), "{ty}");
     }
 }
 

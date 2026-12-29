@@ -424,10 +424,7 @@ fn validate_reports_all_missing_fields_with_original_and_generated_names() {
         other: None,
     };
     let errors = patch.validate().unwrap_err();
-    let ty = TypeInfo {
-        subject: "Renamed",
-        object: "CustomRenamed",
-    };
+    let ty = TypeInfo::of::<Renamed, CustomRenamed>();
     assert!(matches!(errors.as_slice(), [
         Error::Missing {
             ty: first,
@@ -485,12 +482,12 @@ fn validate_reports_every_nested_error_and_preserves_source_chains() {
     ]) {
         assert!(
             matches!(error, Error::Nested { ty, field: FieldInfo { subject: field, .. }, .. }
-            if ty.subject == "Outer" && ty.object == "OuterOptional" && *field == parent)
+            if *ty == TypeInfo::of::<Outer, OuterOptional>() && *field == parent)
         );
         let source = error.source().unwrap().downcast_ref::<Error>().unwrap();
         assert!(
             matches!(source, Error::Missing { ty, field: FieldInfo { subject: field, .. } }
-            if ty.subject == "Inner" && ty.object == "InnerOptional" && *field == child)
+            if *ty == TypeInfo::of::<Inner, InnerOptional>() && *field == child)
         );
         assert!(source.source().is_none());
     }

@@ -30,10 +30,6 @@ impl FieldView<'_> {
         let Types {
             Subject, Object, ..
         } = &self.mapping.types;
-        let ty = {
-            let (subject, object) = (Subject.to_string(), Object.to_string());
-            q! { #krate::TypeInfo { subject: #subject, object: #object } }
-        };
         let (subject, object) = (
             self.member.subject.to_string(),
             self.member.object.to_string(),
@@ -41,7 +37,7 @@ impl FieldView<'_> {
         let source = source.map(|source| q! { source: #source, });
         q! {
             #krate::Error::#kind {
-                ty: #ty,
+                ty: #krate::TypeInfo::of::<#Subject, #Object>(),
                 field: #krate::FieldInfo { subject: #subject, object: #object },
                 #source
             }
