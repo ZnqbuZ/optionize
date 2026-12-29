@@ -121,7 +121,6 @@ impl Mapping {
                 #[allow(private_bounds)]
                 pub struct #Staged #impl_generics #where_clause {
                     #(#fields)*
-                    #[allow(clippy::type_complexity)]
                     __marker: ::core::marker::PhantomData<fn() -> (#Subject, #Source)>,
                 }
             }

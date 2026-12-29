@@ -213,7 +213,6 @@ impl Mapping {
                         #fallback
                         #(#defaults)*
                         #upgrade
-                        #[allow(clippy::init_numbered_fields)]
                         ::core::result::Result::Ok(#_Subject::Type { #(#fields)* })
                     }
                 }
@@ -286,7 +285,6 @@ impl Mapping {
                 q! {
                     #[inline]
                     fn downgrade<#_Object: #krate::Same<#Object>>(self) -> #Object {
-                        #[allow(clippy::init_numbered_fields)]
                         #_Object::Type { #(#fields)* #marker }
                     }
                 }
