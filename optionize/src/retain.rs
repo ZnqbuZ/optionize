@@ -59,7 +59,7 @@ mod tests {
 
     use super::*;
     use crate::types::Optional;
-    use crate::{Merge, Optionize};
+    use crate::{Downgrade, Merge};
 
     struct Config<Value> {
         value: Value,
@@ -103,10 +103,10 @@ mod tests {
         }
     }
 
-    impl<Value> Optionize<Config<Value>> for ConfigPatch<Value> {
-        fn optionize(subject: Config<Value>) -> Self {
-            Self {
-                value: Some(subject.value),
+    impl<Value> Downgrade<ConfigPatch<Value>> for Config<Value> {
+        fn downgrade<_Object>(self) -> ConfigPatch<Value> {
+            ConfigPatch {
+                value: Some(self.value),
             }
         }
     }

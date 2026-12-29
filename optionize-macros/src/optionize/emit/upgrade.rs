@@ -197,10 +197,11 @@ impl Mapping {
                     let (member, local) = (&field.member.subject, &field.local);
                     qs! { field.span => #member: #local, }
                 });
+                let _Subject = &self.hidden._Subject;
                 q! {
                     type UpgradeErrors = #krate::ErrorCollection;
                     #[inline]
-                    fn validate(&self) -> ::core::result::Result<(), Self::UpgradeErrors> {
+                    fn validate<#_Subject: #krate::Same<#Subject>>(&self) -> ::core::result::Result<(), Self::UpgradeErrors> {
                         let mut failed = false;
                         let mut errors = #krate::ErrorCollection::default();
                         #(#validate)*
@@ -211,7 +212,7 @@ impl Mapping {
                         }
                     }
                     #[inline]
-                    fn upgrade(self) -> ::core::result::Result<#Subject, Self::UpgradeErrors> {
+                    fn upgrade<#_Subject: #krate::Same<#Subject>>(self) -> ::core::result::Result<#Subject, Self::UpgradeErrors> {
                         <Self as #krate::Upgrade<#Subject>>::validate(&self)?;
                         #fallback
                         #(#defaults)*
@@ -223,7 +224,7 @@ impl Mapping {
         )
     }
 
-    pub fn optionize(&self) -> TokenStream {
+    pub fn downgrade(&self) -> TokenStream {
         let krate = &self.krate;
         let fields = self.managed().map(|field| {
             span!(field.span);
@@ -231,17 +232,17 @@ impl Mapping {
                 let Type = &field.Type;
                 let value = {
                     let member = &field.member.subject;
-                    q! { subject.#member }
+                    q! { self.#member }
                 };
                 match &field.managed.value {
                     Value::Plain => value,
                     Value::Nested(Nest) => {
-                        let optionize = field.traits.function(
-                            Nest,
-                            pq! { #krate::Optionize<#Type> },
-                            "optionize",
+                        let downgrade = field.traits.function(
+                            Type,
+                            pq! { #krate::Downgrade<#Nest> },
+                            "downgrade",
                         );
-                        q! { #optionize(#value) }
+                        q! { #downgrade(#value) }
                     }
                     Value::Converted(conversion) => {
                         let Object = &conversion.Object;
@@ -268,41 +269,28 @@ impl Mapping {
         } = &self.types;
         self.implement(
             &self.params.base,
-            q! { #krate::Optionize<#Subject> for #Object },
+            q! { #krate::Downgrade<#Object> for #Subject },
             self.managed().flat_map(|field| {
                 let (Type, span) = (&field.Type, field.span);
                 match &field.managed.value {
                     Value::Nested(Nest) => {
-                        vec![pqs! { span => #Nest: #krate::Optionize<#Type> }]
+                        vec![pqs! { span => #Type: #krate::Downgrade<#Nest> }]
                     }
                     Value::Converted(conversion) => conversion.downgrade.bounds.clone(),
                     Value::Plain => Vec::new(),
                 }
             }),
             {
+                let _Object = &self.hidden._Object;
                 let marker = &self.marker;
                 q! {
                     #[inline]
-                    fn optionize(subject: #Subject) -> Self {
+                    fn downgrade<#_Object: #krate::Same<#Object>>(self) -> #Object {
                         #[allow(clippy::init_numbered_fields)]
-                        Self { #(#fields)* #marker }
+                        #_Object::Type { #(#fields)* #marker }
                     }
                 }
             },
-        )
-    }
-
-    pub fn downgrade(&self) -> TokenStream {
-        span!(self.span);
-        let krate = &self.krate;
-        let Types {
-            Subject, Object, ..
-        } = &self.types;
-        self.implement(
-            &self.params.base,
-            q! { #krate::Downgrade<#Object> for #Subject },
-            [],
-            TokenStream::new(),
         )
     }
 }

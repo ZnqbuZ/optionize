@@ -95,7 +95,7 @@ rename it to `ConfigPatch` with `#[optionize(name = "{}Patch")]`.
 | Build a complete value | `patch.upgrade()` | Consume the patch and return a value or structured errors. |
 
 Import the traits of the methods that you call: `Load` for `load` and `try_load`,
-`Downgrade` for `downgrade`, `Optionize` for `optionize`, `Merge` for `merge`, `Retain` for `retain`,
+`Downgrade` for `downgrade`, `Merge` for `merge`, `Retain` for `retain`,
 and `Upgrade` for `validate` and `upgrade`. `Patch` and `TryPatch` provide
 `patch(&mut config)` and `try_patch(&mut config)` on the patch.
 
@@ -129,7 +129,7 @@ fn main() {
         ..Default::default()
     });
 
-    let config: Config = patch.upgrade().unwrap();
+    let config = patch.upgrade::<Config>().unwrap();
     assert_eq!(config.host, "api.example.com");
     assert_eq!(config.port, 8080);
 }

@@ -1,4 +1,4 @@
-use optionize::{Downgrade, Load, Merge, Optionize, Patch, TryPatch, optionized};
+use optionize::{Downgrade, Load, Merge, Patch, TryPatch, optionized};
 
 #[optionized]
 #[derive(Debug, PartialEq, Clone)]
@@ -93,7 +93,7 @@ fn load_and_downgrade_still_work() {
     });
     assert_eq!(subject.name, "edge");
 
-    let patch: ConfigOptional = subject.downgrade();
+    let patch = subject.downgrade::<ConfigOptional>();
     assert_eq!(patch.endpoint.unwrap().port, Some(80));
 }
 
@@ -213,8 +213,8 @@ fn try_load_reports_the_patch_errors_of_the_object() {
 /// An object that cannot patch: it implements neither `TryPatch` nor `Patch`.
 struct Never;
 
-impl Optionize<Plain> for Never {
-    fn optionize(_: Plain) -> Self {
+impl Downgrade<Never> for Plain {
+    fn downgrade<_Object>(self) -> Never {
         Never
     }
 }
@@ -223,14 +223,12 @@ impl Merge<Plain> for Never {
     fn merge(&mut self, _: Self) {}
 }
 
-impl Downgrade<Never> for Plain {}
-
 #[test]
 fn a_fallible_object_can_still_downgrade() {
-    // `Downgrade` only requires that the object implements `Optionize`.
-    let _: Never = Plain {
+    // `Downgrade` does not require anything of the object.
+    let _ = Plain {
         name: String::new(),
         port: 0,
     }
-    .downgrade();
+    .downgrade::<Never>();
 }

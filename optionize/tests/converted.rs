@@ -245,7 +245,7 @@ fn conversion_functions_follow_the_annotated_field_in_subject_mappings() {
     subject.load(SecondsPatch { timeout: Some(4) });
     assert_eq!(subject.timeout, Duration::from_secs(4));
 
-    let patch: SecondsPatch = subject.downgrade();
+    let patch = subject.downgrade::<SecondsPatch>();
     assert_eq!(patch.timeout, Some(4));
     assert_eq!(
         patch.upgrade().unwrap(),
@@ -355,7 +355,7 @@ fn subject_mappings_convert_the_declared_object_type() {
     });
     assert_eq!(subject.timeout, Duration::from_secs(4));
 
-    let patch: ConvertedPatch = subject.downgrade();
+    let patch = subject.downgrade::<ConvertedPatch>();
     assert_eq!(patch.timeout, Some(Seconds(4)));
     assert_eq!(
         patch.upgrade().unwrap(),

@@ -22,14 +22,13 @@
 //!
 //! ## Applying, merging, and converting patches
 //!
-//! Import the traits for the operations you use. On objects, [`Optionize`] provides
-//! `optionize`, [`Merge`] provides `merge`,
+//! Import the traits for the operations you use. On objects, [`Merge`] provides `merge`,
 //! [`Retain`] provides `retain`, [`Patch`] provides `patch`, [`TryPatch`]
 //! provides `try_patch`, and [`Upgrade`] provides `validate` and `upgrade`. On subjects,
 //! [`Load`] provides `load` and `try_load`, and [`Downgrade`] provides `downgrade`.
 //!
 //! ```rust
-//! use optionize::{optionized, Load, Downgrade, Upgrade, Optionize, Merge, Patch, TryPatch};
+//! use optionize::{optionized, Load, Downgrade, Upgrade, Merge, Patch, TryPatch};
 //!
 //! #[optionized]
 //! #[derive(Debug, PartialEq)]
@@ -55,19 +54,20 @@
 //! assert!(result.is_ok());
 //!
 //! // Downgrading consumes the subject and fills every managed field.
-//! let patch: ConfigOptional = config.downgrade();
+//! let patch = config.downgrade::<ConfigOptional>();
 //! assert_eq!(patch.port, Some(9090));
 //! assert!(patch.validate().is_ok());
-//! let config: Config = patch.upgrade().unwrap();
+//! let config = patch.upgrade::<Config>().unwrap();
 //! assert_eq!(config.port, 9090);
 //!
-//! // The object-side constructor performs the same conversion as downgrade().
-//! let patch = ConfigOptional::optionize(config);
-//! assert_eq!(patch.host.as_deref(), Some("gateway"));
+//! // Both can name the type that they convert to.
+//! assert!(config.downgrade::<ConfigOptional>().upgrade::<Config>().is_ok());
 //! ```
 //!
 //! These operations move values; neither the subject nor its fields need `Clone`.
-//! For generic helpers and objects with several subjects, see [`Upgrade`].
+//!
+//! If a type maps to several others, name one in the call: `config.downgrade::<Patch>()`,
+//! `patch.validate::<Config>()`, or `patch.upgrade::<Config>()`.
 //!
 //! ## Missing, clearing, and setting values
 //!
@@ -336,7 +336,7 @@
 //!
 //! ## Partial structs and skipped fields
 //!
-//! By default, objects implement [`Optionize`], [`Merge`], [`TryPatch`], [`Upgrade`],
+//! By default, objects implement [`Merge`], [`TryPatch`], [`Upgrade`],
 //! and, unless a conversion can fail, [`Patch`].
 //! `partial` disables validation and upgrading. It also permits `skip`, which
 //! removes a field from the object and leaves that subject field untouched when
@@ -474,8 +474,8 @@
 //!
 //! let address = AddressOptional(Some("localhost".into()), Some(8080)).upgrade().unwrap();
 //! assert_eq!((address.0.as_str(), address.1), ("localhost", 8080));
-//! let _: Empty = EmptyOptional.upgrade().unwrap();
-//! let _: Tagged = TaggedOptional(PhantomData).upgrade().unwrap();
+//! let _ = EmptyOptional.upgrade::<Empty>().unwrap();
+//! let _ = TaggedOptional(PhantomData).upgrade::<Tagged>().unwrap();
 //! ```
 //!
 //! ## Flattened fields
@@ -485,7 +485,7 @@
 //! represent an omitted update and do not need a presence check during upgrading.
 //!
 //! ```rust
-//! use optionize::{optionized, Load, Downgrade, Optionize, Merge};
+//! use optionize::{optionized, Load, Downgrade, Merge};
 //!
 //! #[optionized]
 //! struct Config {
@@ -511,7 +511,7 @@
 //! patch is always present, but it still applies its own partial-update rules.
 //!
 //! ```rust
-//! use optionize::{optionized, Load, Downgrade, Optionize, Merge, Retain};
+//! use optionize::{optionized, Load, Downgrade, Merge, Retain};
 //!
 //! #[optionized]
 //! struct Endpoint { host: String, port: u16 }
@@ -606,7 +606,7 @@
 //!     timeout: Duration,
 //! }
 //!
-//! let patch: ConfigOptional = Config { timeout: Duration::from_secs(30) }.downgrade();
+//! let patch = Config { timeout: Duration::from_secs(30) }.downgrade::<ConfigOptional>();
 //! assert_eq!(patch.timeout, Some(Seconds(30)));
 //!
 //! let mut config = Config { timeout: Duration::ZERO };
@@ -635,7 +635,7 @@
 //!     timeout: Duration,
 //! }
 //!
-//! let patch: ConfigOptional = Config { timeout: Duration::from_secs(30) }.downgrade();
+//! let patch = Config { timeout: Duration::from_secs(30) }.downgrade::<ConfigOptional>();
 //! assert_eq!(patch.timeout, Some(30));
 //! assert_eq!(patch.upgrade().unwrap().timeout, Duration::from_secs(30));
 //! ```
@@ -782,8 +782,8 @@
 //! #[optionize(object = "wire::{}Patch<Value>")]
 //! struct Config<Value> { value: Value }
 //!
-//! let patch: wire::ConfigPatch<String> = Config { value: "node".into() }.downgrade();
-//! let config: Config<String> = patch.upgrade().unwrap();
+//! let patch = Config { value: "node".into() }.downgrade::<wire::ConfigPatch<String>>();
+//! let config = patch.upgrade::<Config<String>>().unwrap();
 //! assert_eq!(config.value, "node");
 //! ```
 //!
@@ -831,16 +831,16 @@
 //! assert_eq!(config.endpoint.port, 8080);
 //! let mut patch = ConfigPatch { active: Some(true), data: None, endpoint: None };
 //! assert!(!patch.retain(&config));
-//! let patch: ConfigPatch<String> = config.downgrade();
+//! let patch = config.downgrade::<ConfigPatch<String>>();
 //! assert_eq!(patch.upgrade().unwrap().data, "node");
 //! ```
 //!
 //! With `subject`, a `skip` field declares an unmanaged subject field using its
 //! subject type; the macro removes it from the local object. The same `partial`
 //! and upgrade-default rules apply. `subject` cannot be combined with `object`,
-//! struct-level `name`, or struct-level `attrs`. The object alone implements
-//! [`Optionize`], [`Merge`], [`Patch`], and [`TryPatch`]; the subject receives [`Load`] and [`Downgrade`] methods and a
-//! [`Schema`] for borrowed comparisons.
+//! struct-level `name`, or struct-level `attrs`. The implementations are the same: the
+//! object gets [`Merge`], [`TryPatch`], [`Patch`], [`Upgrade`], and [`Retain`], the
+//! subject gets [`Load`] and [`Downgrade`], and both get a [`Schema`].
 //!
 //! ## Borrowed objects
 //!
@@ -848,8 +848,8 @@
 //! raw data. A **borrowed object** implements [`Upgrade`], [`TryPatch`], and
 //! [`Patch`] for `&Object` instead of `Object`: nothing is moved out, the caller keeps
 //! the raw value to correct and retry, and the subject may borrow from it. The owned
-//! struct keeps [`Optionize`], [`Merge`], [`Schema`], and
-//! [`Retain`], and subjects still `downgrade()` into it.
+//! struct keeps [`Merge`], [`Schema`], and [`Retain`], and subjects still `downgrade()`
+//! into it.
 //!
 //! Write a `&` before the generated name, as in `name = "&{}Raw"`, or before an
 //! existing object, as in `object = &wire::Config`. `&mut` is rejected. Then call the
@@ -904,7 +904,7 @@
 //! #[optionize(name = "&{}Raw")]
 //! struct Config { token: Token }
 //! let raw = ConfigRaw { token: Some(Token) };
-//! let _ = optionize::Upgrade::<Config>::upgrade(&raw);
+//! let _ = (&raw).upgrade::<Config>();
 //! ```
 //!
 //! A lifetime after the `&` names the borrow, as in `name = "&'a {}Raw"`; a lifetime
@@ -1050,7 +1050,7 @@
 //! struct Connection;
 //! #[optionized]
 //! struct Config { connection: Connection }
-//! let _: Config = ConfigOptional { connection: Some(Connection) }.upgrade().unwrap();
+//! let _ = ConfigOptional { connection: Some(Connection) }.upgrade::<Config>().unwrap();
 //! ```
 //!
 //! But `retain` does not compile:
@@ -1091,7 +1091,7 @@
 //! [`Error::Nested`] instead of a panic.
 //!
 //! ```rust
-//! use optionize::{optionized, Error, FieldInfo, Upgrade, Optionize, Merge};
+//! use optionize::{optionized, Error, FieldInfo, Upgrade, Merge};
 //!
 //! #[optionized]
 //! struct Endpoint { port: u16 }
@@ -1157,8 +1157,9 @@ extern crate self as optionize;
 /// Generates an optionized version of a struct, replacing its fields with `Option<Value>` where applicable,
 /// and implements conversion and merge logic for partial updates and builders.
 ///
-/// This macro generates a new struct (by default named `{OriginalName}Optional`) and implements the `Optionize` and `Merge`
-/// traits to allow seamless conversion and merging, and the `Patch` and `TryPatch` traits for patching between the full and the partial struct.
+/// This macro generates a new struct (by default named `{OriginalName}Optional`) and implements [`Downgrade`] and
+/// [`Upgrade`] for converting between the full and the partial struct, [`Merge`] for combining partial ones, and
+/// [`Patch`] and [`TryPatch`] for updating the full one.
 /// It also provides [`Retain`] automatically when the compared fields support
 /// equality; no additional attribute is needed.
 ///
@@ -1241,8 +1242,9 @@ extern crate self as optionize;
 ///   Defaults do not affect patching, merging, or retaining. They cannot be combined with
 ///   `flatten`, and require `upgradable` with `partial` on the struct.
 /// - `nest = Type` or `nest = "Type"`: Delegates this field to a nested object that implements
-///   `Optionize`, `Merge`, and `TryPatch` (and `Upgrade` when upgrading is enabled); the parent
-///   implements `Patch` only when the nested object does. With `subject = ...`, the
+///   `Merge` and `TryPatch` (and `Upgrade` when upgrading is enabled), and into which the
+///   nested subject can `Downgrade`; the parent implements `Patch` only when the nested object
+///   does. With `subject = ...`, the
 ///   declared field already supplies the object type, so `nest` names the nested subject.
 ///   The type needs its generic arguments, and strings do not substitute `{}`.
 /// - `as = Type` or `as = "Type"`: Maps this field to a different type in the generated object,
@@ -1274,6 +1276,7 @@ mod tests;
 #[doc = include_str!("../../README.md")]
 mod readme {}
 
+mod bounds;
 mod error;
 mod field;
 mod merge;
@@ -1282,11 +1285,12 @@ mod retain;
 mod types;
 mod upgrade;
 
+pub use bounds::Same;
 pub use error::{Error, ErrorCollection, FieldInfo, TypeInfo};
 pub use merge::Merge;
 pub use patch::{Load, Patch, TryPatch};
 pub use retain::{Retain, Schema};
-pub use upgrade::{Downgrade, Optionize, Upgrade};
+pub use upgrade::{Downgrade, Upgrade};
 
 #[doc(hidden)]
 pub mod __private {

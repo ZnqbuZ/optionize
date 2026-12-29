@@ -86,6 +86,12 @@ pub struct Hidden {
     /// The struct that `Schema::view` returns. It has an `Option` with a reference for every
     /// field of the subject.
     pub View: Ident,
+    /// The type parameter of `validate` and `upgrade`, for calls such as
+    /// `patch.upgrade::<Config>()`.
+    pub _Subject: Ident,
+    /// The type parameter of `downgrade`, for calls such as
+    /// `config.downgrade::<ConfigOptional>()`.
+    pub _Object: Ident,
     /// The lifetime `'v` in bounds such as `for<'v> Child: Patch<..>`, which do not use it.
     ///
     /// It changes what happens if the bound does not hold. If the compiler sees that
@@ -243,6 +249,8 @@ impl Mapping {
                 },
                 Hidden {
                     Staged: unused_ident(&format!("__{}OptionizeStaged", ident.unraw())),
+                    _Subject: unused_ident("_Subject"),
+                    _Object: unused_ident("_Object"),
                     View: unused_ident(&format!("__{}OptionizeView", ident.unraw())),
                     binder: unused_lifetime("v"),
                     this: unused_lifetime("s"),

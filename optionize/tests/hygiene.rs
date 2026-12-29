@@ -146,7 +146,7 @@ fn generated_view_names_avoid_object_generic_and_field_type_names() {
     use helper_names::*;
 
     let baseline = Named { value: 1 };
-    let mut patch: __NamedOptionizeView = Named { value: 1 }.downgrade();
+    let mut patch = Named { value: 1 }.downgrade::<__NamedOptionizeView>();
     assert!(!patch.retain(&baseline));
 
     let baseline = Generic {
@@ -218,7 +218,41 @@ fn raw_field_names_preserve_views_and_renamed_mappings() {
     patch.patch(&mut subject);
     assert_eq!(subject.value, 9);
 
-    let patch: RawPatch = subject.downgrade();
+    let patch = subject.downgrade::<RawPatch>();
     assert_eq!(patch.r#type, Some(9));
     assert_eq!(patch.upgrade().unwrap().value, 9);
+}
+
+#[test]
+fn generated_names_avoid_those_in_functions() {
+    use optionize::optionized;
+
+    struct _Subject;
+    impl _Subject {
+        const PORT: u16 = 80;
+    }
+
+    struct _Object;
+    impl _Object {
+        const OFFSET: u32 = 1;
+    }
+
+    #[optionized]
+    struct Config {
+        #[optionize(default = _Subject::PORT)]
+        port: u16,
+        #[optionize(as = u32, with(
+            from = |value| u64::from(value - _Object::OFFSET),
+            into = |value| value as u32 + _Object::OFFSET,
+        ))]
+        size: u64,
+    }
+
+    let patch = ConfigOptional {
+        port: None,
+        size: Some(8),
+    };
+    let config = patch.upgrade().unwrap();
+    assert_eq!((config.port, config.size), (80, 7));
+    assert_eq!(config.downgrade().size, Some(8));
 }

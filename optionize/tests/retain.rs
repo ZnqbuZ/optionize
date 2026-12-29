@@ -2,9 +2,7 @@
 
 use core::marker::PhantomData;
 
-use optionize::{
-    Downgrade, Load, Merge, Optionize, Patch, Retain, Schema, TryPatch, Upgrade, optionized,
-};
+use optionize::{Downgrade, Load, Merge, Patch, Retain, Schema, TryPatch, Upgrade, optionized};
 use optionize_test_models as models;
 
 #[optionized]
@@ -130,7 +128,7 @@ struct UncomparableContainer {
 }
 
 // This independent representation knows only two renamed fields. It supplies
-// the shared view without implementing Optionize, Merge, or Retain.
+// the shared view without implementing Merge or Retain.
 struct RenamedBaseline {
     active: Option<bool>,
     title: Option<String>,
@@ -647,10 +645,10 @@ fn partial_operations_accept_nested_objects_without_subject_schemas() {
         }
     }
 
-    impl Optionize<Child> for ChildPatch {
-        fn optionize(subject: Child) -> Self {
-            Self {
-                value: Some(subject.value),
+    impl Downgrade<ChildPatch> for Child {
+        fn downgrade<_Object>(self) -> ChildPatch {
+            ChildPatch {
+                value: Some(self.value),
             }
         }
     }

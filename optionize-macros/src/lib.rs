@@ -1,5 +1,5 @@
 // A variable, a parameter, or a field that stands for a type or a trait is written like a type
-// parameter, with a capital letter: `fn apply(staged: Self::Staged, subject: &mut #Subject)`.
+// parameter, with a capital letter: `fn upgrade<#_Subject: #krate::Same<#Subject>>(self)`.
 #![allow(non_snake_case)]
 
 use proc_macro::TokenStream;

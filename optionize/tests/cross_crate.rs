@@ -104,7 +104,7 @@ fn partial_operations_support_external_objects() {
         label: Some("new".into()),
     });
 
-    let patch: models::Single = full.downgrade();
+    let patch = full.downgrade::<models::Single>();
     assert_eq!(patch.enabled, Some(true));
     assert_eq!(patch.label.as_deref(), Some("new"));
 }
@@ -113,10 +113,10 @@ fn partial_operations_support_external_objects() {
 fn optionized_selects_the_explicit_subject_for_shared_objects() {
     let patch = models::Shared::default();
 
-    assert!(Upgrade::<RequiredSubject>::validate(&patch).is_err());
-    Upgrade::<NullableSubject>::validate(&patch).unwrap();
+    assert!(patch.validate::<RequiredSubject>().is_err());
+    patch.validate::<NullableSubject>().unwrap();
 
-    let nullable = Upgrade::<NullableSubject>::upgrade(patch).unwrap();
+    let nullable = patch.upgrade::<NullableSubject>().unwrap();
     assert_eq!(nullable.value, None);
     assert!(Upgrade::<RequiredSubject>::upgrade(models::Shared::default()).is_err());
 }
@@ -157,8 +157,8 @@ fn retain_infers_shared_object_mappings_from_the_baseline() {
 
 #[test]
 fn upgrade_exposes_associated_errors_to_generic_helpers() {
-    let required: RequiredSubject = convert(models::Shared { value: Some(9) }).unwrap();
-    let nullable: NullableSubject = convert(models::Shared::default()).unwrap();
+    let required = convert::<_, RequiredSubject>(models::Shared { value: Some(9) }).unwrap();
+    let nullable = convert::<_, NullableSubject>(models::Shared::default()).unwrap();
 
     assert_eq!(required.value, 9);
     assert_eq!(nullable.value, None);
@@ -227,7 +227,7 @@ fn nested_operations_propagate_generic_trait_bounds() {
 fn optionized_accepts_explicit_subject_only_parameters() {
     let patch = models::ErasedGeneric { value: Some(13) };
 
-    Upgrade::<SubjectOnlyGeneric<u8>>::validate(&patch).unwrap();
-    let full: SubjectOnlyGeneric<u8> = patch.upgrade().unwrap();
+    patch.validate::<SubjectOnlyGeneric<u8>>().unwrap();
+    let full = patch.upgrade::<SubjectOnlyGeneric<u8>>().unwrap();
     assert_eq!(full.value, 13);
 }

@@ -220,13 +220,13 @@ fn object_paths_accept_quoted_and_bare_associated_type_projections() {
         value: u32,
     }
 
-    let baseline: Quoted = Patch { value: Some(7) }.upgrade().unwrap();
+    let baseline = Patch { value: Some(7) }.upgrade::<Quoted>().unwrap();
     assert_eq!(baseline.value, 7);
     let mut patch = Quoted { value: 7 }.downgrade();
     assert!(!patch.retain(&baseline));
     assert_eq!(patch.value, None);
 
-    let baseline: Bare = Patch { value: Some(9) }.upgrade().unwrap();
+    let baseline = Patch { value: Some(9) }.upgrade::<Bare>().unwrap();
     assert_eq!(baseline.value, 9);
     let mut patch = Bare { value: 9 }.downgrade();
     assert!(!patch.retain(&baseline));

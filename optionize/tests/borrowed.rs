@@ -1,8 +1,6 @@
 use core::net::SocketAddr;
 use core::num::ParseIntError;
-use optionize::{
-    Downgrade, Error, FieldInfo, Load, Merge, Optionize, Patch, TryPatch, Upgrade, optionized,
-};
+use optionize::{Downgrade, Error, FieldInfo, Load, Merge, Patch, TryPatch, Upgrade, optionized};
 
 // The conversion receives `&String`, the type of the raw field.
 #[allow(clippy::ptr_arg)]
@@ -102,7 +100,7 @@ fn try_load_borrows_the_raw_value() {
 
 #[test]
 fn downgrade_and_merge_use_the_owned_struct() {
-    let mut raw: ConfigRaw = config().downgrade();
+    let mut raw = config().downgrade::<ConfigRaw>();
     assert_eq!(raw.port.as_deref(), Some("80"));
     raw.merge(ConfigRaw {
         name: Some("edge".into()),
@@ -110,7 +108,7 @@ fn downgrade_and_merge_use_the_owned_struct() {
         port: None,
     });
     assert_eq!(raw.name.as_deref(), Some("edge"));
-    let optionized = ConfigRaw::optionize(config());
+    let optionized = config().downgrade::<ConfigRaw>();
     assert_eq!(optionized.addr.as_deref(), Some("127.0.0.1:80"));
 }
 
@@ -427,7 +425,7 @@ fn the_subject_borrows_from_the_object() {
     config.load(&raw);
     assert_eq!(config.name, "node");
     config.try_load(&raw).unwrap();
-    let owned: wire::Config = config.downgrade();
+    let owned = config.downgrade::<wire::Config>();
     assert_eq!(owned.name.as_deref(), Some("node"));
 }
 

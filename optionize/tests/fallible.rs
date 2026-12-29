@@ -92,7 +92,7 @@ fn missing_fields_are_reported_before_any_conversion() {
 
 #[test]
 fn downgrade_is_infallible() {
-    let patch: ConfigOptional = config().downgrade();
+    let patch = config().downgrade::<ConfigOptional>();
     assert_eq!(patch.addr.as_deref(), Some("127.0.0.1:80"));
     assert_eq!(patch.port.as_deref(), Some("80"));
 }
@@ -354,7 +354,7 @@ fn reverse_mode_converts_through_try_into() {
         .unwrap_err();
     assert_eq!(converted(&errors), ["port"]);
     assert_eq!(subject.port, 2);
-    let patch: ConfigPatch = subject.downgrade();
+    let patch = subject.downgrade::<ConfigPatch>();
     assert_eq!(patch.port.as_deref(), Some("2"));
 }
 

@@ -55,7 +55,7 @@ fn downgrade_and_upgrade_preserve_nullable_and_flattened_fields() {
             optional,
             flattened: optional,
         };
-        let patch: ConfigOptional = subject.clone().downgrade();
+        let patch = subject.clone().downgrade::<ConfigOptional>();
         assert_eq!(
             patch,
             ConfigOptional {
@@ -144,7 +144,7 @@ fn skip_preserves_subject_fields_and_supplies_upgrade_defaults() {
     subject.load(SkippedOptional { count: Some(2) });
     assert_eq!(subject.cached, 9);
     assert_eq!(subject.label, "kept");
-    let patch: SkippedOptional = subject.downgrade();
+    let patch = subject.downgrade::<SkippedOptional>();
     assert_eq!(patch.count, Some(2));
     assert_eq!(
         patch.upgrade().unwrap(),
@@ -211,7 +211,7 @@ fn partial_skips_fields_without_default_or_upgrade() {
         enabled: Some(false),
     });
     assert_eq!(subject.connection.0, 7);
-    let patch: ConfigOptional = subject.downgrade();
+    let patch = subject.downgrade::<ConfigOptional>();
     assert_eq!(patch.enabled, Some(false));
 }
 
@@ -415,7 +415,7 @@ fn nested_patch_preserves_omitted_children_and_recurses_into_flattened_fields() 
             second: 4
         }
     );
-    let patch: OuterOptional = subject.clone().downgrade();
+    let patch = subject.clone().downgrade::<OuterOptional>();
     assert_eq!(patch.upgrade().unwrap(), subject);
 }
 

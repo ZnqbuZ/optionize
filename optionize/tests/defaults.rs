@@ -2,9 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use optionize::{
-    Downgrade, Error, Load, Merge, Optionize, Patch, Retain, TryPatch, Upgrade, optionized,
-};
+use optionize::{Downgrade, Error, Load, Merge, Patch, Retain, TryPatch, Upgrade, optionized};
 use optionize_test_models as models;
 
 struct Payload(String);
@@ -171,7 +169,7 @@ fn standard_defaults_only_constrain_upgrading() {
     full.load(GenericOptional {
         value: Some(NoDefault),
     });
-    let _: GenericOptional<NoDefault> = full.downgrade();
+    let _ = full.downgrade::<GenericOptional<NoDefault>>();
     let full = GenericOptional::<String> { value: None }.upgrade().unwrap();
     assert!(full.value.is_empty());
 }
@@ -305,10 +303,10 @@ mod shared_state {
         }
     }
 
-    impl Optionize<u32> for Object {
-        fn optionize(value: u32) -> Self {
-            Self {
-                value: Rc::new(Cell::new(Some(value))),
+    impl Downgrade<Object> for u32 {
+        fn downgrade<_Object>(self) -> Object {
+            Object {
+                value: Rc::new(Cell::new(Some(self))),
                 upgrade_calls: Rc::new(Cell::new(0)),
             }
         }
@@ -343,13 +341,13 @@ mod shared_state {
 
     impl Upgrade<u32> for Object {
         type UpgradeErrors = Vec<std::io::Error>;
-        fn validate(&self) -> Result<(), Self::UpgradeErrors> {
+        fn validate<_Subject>(&self) -> Result<(), Self::UpgradeErrors> {
             self.value
                 .get()
                 .map(|_| ())
                 .ok_or_else(|| vec![std::io::Error::other("missing value")])
         }
-        fn upgrade(self) -> Result<u32, Self::UpgradeErrors> {
+        fn upgrade<_Subject>(self) -> Result<u32, Self::UpgradeErrors> {
             // `validate` has already succeeded, but the default function of another field has
             // changed the value since then.
             let value = self
@@ -374,7 +372,7 @@ mod shared_state {
 
     #[test]
     fn defaults_cannot_bypass_nested_upgrade_through_interior_mutability() {
-        let child = Object::optionize(7);
+        let child = 7.downgrade::<Object>();
         let calls = child.upgrade_calls.clone();
         let patch = ParentOptional {
             child: Some(child),
@@ -572,7 +570,7 @@ fn struct_defaults_only_constrain_upgrading() {
         value: Some(NoDefault),
         label: None,
     });
-    let _: WrapperOptional<NoDefault> = full.downgrade();
+    let _ = full.downgrade::<WrapperOptional<NoDefault>>();
     let full = WrapperOptional::<String> {
         value: None,
         label: Some(String::from("label")),

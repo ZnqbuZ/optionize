@@ -25,7 +25,7 @@ fn subject_skips_restore_defaults_when_upgrading() {
     assert_eq!(full.count, 7);
     assert_eq!(full.label, "default");
     assert_eq!(full.optional, None);
-    let patch: PartialSubjectPatch = full.downgrade();
+    let patch = full.downgrade::<PartialSubjectPatch>();
     assert_eq!(patch.count, Some(7));
 }
 
@@ -126,7 +126,7 @@ fn subject_mapping_supports_partial_operations_and_upgrading() {
     assert!(subject.label.is_empty());
     assert_eq!(subject.optional, None);
 
-    let patch: SubjectPatch = subject.downgrade();
+    let patch = subject.downgrade::<SubjectPatch>();
     patch.validate().unwrap();
     assert_eq!(patch.enabled, Some(false));
     assert_eq!(patch.optional, Some(None));
@@ -154,7 +154,7 @@ fn subject_mapping_renames_and_flattens_fields() {
     assert!(subject.label.is_empty());
     assert_eq!(subject.optional, Some(7));
 
-    let patch: RenamedSubjectPatch = subject.downgrade();
+    let patch = subject.downgrade::<RenamedSubjectPatch>();
     assert_eq!(patch.active, Some(false));
     assert!(patch.text.is_empty());
     let subject = patch.upgrade().unwrap();
@@ -191,7 +191,7 @@ fn subject_paths_infer_generic_parameters_from_owned_fields() {
     let subject = patch.upgrade().unwrap();
     assert_eq!(subject.value, "owned");
 
-    let patch: GenericPatch<String> = subject.downgrade();
+    let patch = subject.downgrade::<GenericPatch<String>>();
     assert_eq!(patch.value.as_deref(), Some("owned"));
 }
 
@@ -201,7 +201,7 @@ fn subject_mapping_accepts_option_aliases() {
     subject.load(AliasedPatch { value: Some(0) });
     assert_eq!(subject.value, 0);
 
-    let patch: AliasedPatch<u32> = subject.downgrade();
+    let patch = subject.downgrade::<AliasedPatch<u32>>();
     patch.validate().unwrap();
     assert_eq!(patch.upgrade().unwrap().value, 0);
 }
@@ -216,7 +216,7 @@ fn subject_paths_preserve_lifetime_and_const_arguments() {
     let subject = patch.upgrade().unwrap();
     assert_eq!(subject.values, &values);
 
-    let patch: BorrowedPatch<'_, String, 2> = subject.downgrade();
+    let patch = subject.downgrade::<BorrowedPatch<'_, String, 2>>();
     assert_eq!(patch.values, Some(&values));
 }
 
@@ -229,7 +229,7 @@ fn subject_paths_support_tuple_and_unit_structs() {
         models::TupleSubject(0, String::new())
     );
 
-    let patch: UnitPatch = models::UnitSubject.downgrade();
+    let patch = models::UnitSubject.downgrade::<UnitPatch>();
     patch.validate().unwrap();
     assert_eq!(patch.upgrade().unwrap(), models::UnitSubject);
 }
@@ -252,7 +252,7 @@ fn subject_skips_preserve_tuple_indices_and_compact_object_fields() {
     assert_eq!(subject.0, 9);
     assert_eq!(subject.1, "new");
 
-    let patch: PartialTuplePatch = subject.downgrade();
+    let patch = subject.downgrade::<PartialTuplePatch>();
     assert_eq!(patch.0.as_deref(), Some("new"));
     let subject = patch.upgrade().unwrap();
     assert_eq!(subject.0, 7);
@@ -272,7 +272,7 @@ fn subject_mapping_preserves_nested_patch_types() {
     assert_eq!(subject.nested.value, 0);
     assert_eq!(subject.flattened.value, 2);
 
-    let patch: ContainerPatch = subject.downgrade();
+    let patch = subject.downgrade::<ContainerPatch>();
     patch.validate().unwrap();
     assert_eq!(patch.nested.as_ref().unwrap().value, Some(0));
     assert_eq!(patch.flattened.value, Some(2));
@@ -303,11 +303,11 @@ fn subject_markers_preserve_generic_parameters_when_fields_are_skipped() {
     };
     assert!(!patch.retain(&baseline));
 
-    let patch: MarkedPatch<u32> = baseline.downgrade();
+    let patch = baseline.downgrade::<MarkedPatch<u32>>();
     assert_eq!(patch.upgrade().unwrap().value, 8);
 
     let baseline = models::GenericSubject { value: 9_u32 };
-    let mut patch: SkippedPatch<u32> = models::GenericSubject { value: 1_u32 }.downgrade();
+    let mut patch = models::GenericSubject { value: 1_u32 }.downgrade::<SkippedPatch<u32>>();
     assert!(!patch.retain(&baseline));
     assert_eq!(patch.upgrade().unwrap().value, 0);
 }
@@ -327,13 +327,13 @@ fn subject_markers_support_tuple_and_unit_objects() {
     assert!(!patch.retain(&baseline));
     assert!(patch.0.is_none());
 
-    let patch: MarkedTuplePatch = baseline.downgrade();
+    let patch = baseline.downgrade::<MarkedTuplePatch>();
     assert_eq!(
         patch.upgrade().unwrap(),
         models::TupleSubject(7, String::from("same"))
     );
 
-    let mut patch: MarkedUnitPatch = models::UnitSubject.downgrade();
+    let mut patch = models::UnitSubject.downgrade::<MarkedUnitPatch>();
     assert!(!patch.retain(&models::UnitSubject));
     assert_eq!(patch.upgrade().unwrap(), models::UnitSubject);
 }

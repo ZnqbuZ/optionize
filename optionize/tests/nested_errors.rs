@@ -1,4 +1,4 @@
-use optionize::{Error, Load, Merge, Optionize, Patch, Schema, TryPatch, Upgrade, optionized};
+use optionize::{Downgrade, Error, Load, Merge, Patch, Schema, TryPatch, Upgrade, optionized};
 
 struct Object<'o>(&'o str);
 
@@ -14,9 +14,9 @@ impl IntoIterator for Errors<'_> {
     }
 }
 
-impl<'s> Optionize<&'s str> for Object<'s> {
-    fn optionize(subject: &'s str) -> Self {
-        Object(subject)
+impl<'s> Downgrade<Object<'s>> for &'s str {
+    fn downgrade<_Object>(self) -> Object<'s> {
+        Object(self)
     }
 }
 
@@ -62,7 +62,7 @@ impl<'s> Schema<&'s str> for Object<'s> {
 impl<'s> Upgrade<&'s str> for Object<'s> {
     type UpgradeErrors = Errors<'s>;
 
-    fn validate(&self) -> Result<(), Self::UpgradeErrors> {
+    fn validate<_Subject>(&self) -> Result<(), Self::UpgradeErrors> {
         if self.0.starts_with('!') {
             Err(Errors(self.0))
         } else {
@@ -70,7 +70,7 @@ impl<'s> Upgrade<&'s str> for Object<'s> {
         }
     }
 
-    fn upgrade(self) -> Result<&'s str, Self::UpgradeErrors> {
+    fn upgrade<_Subject>(self) -> Result<&'s str, Self::UpgradeErrors> {
         self.validate()?;
         // An error that `validate` does not find. In practice, this happens if a default
         // function changes a nested object after it has been validated.
@@ -150,9 +150,9 @@ fn nested_upgrade_failures_are_errors_not_panics() {
 /// Fails to patch and to upgrade without reporting any error.
 struct Silent;
 
-impl Optionize<()> for Silent {
-    fn optionize((): ()) -> Self {
-        Self
+impl Downgrade<Silent> for () {
+    fn downgrade<_Object>(self) -> Silent {
+        Silent
     }
 }
 
@@ -184,11 +184,11 @@ impl TryPatch<()> for Silent {
 impl Upgrade<()> for Silent {
     type UpgradeErrors = Vec<std::io::Error>;
 
-    fn validate(&self) -> Result<(), Self::UpgradeErrors> {
+    fn validate<_Subject>(&self) -> Result<(), Self::UpgradeErrors> {
         Ok(())
     }
 
-    fn upgrade(self) -> Result<(), Self::UpgradeErrors> {
+    fn upgrade<_Subject>(self) -> Result<(), Self::UpgradeErrors> {
         Err(Vec::new())
     }
 }

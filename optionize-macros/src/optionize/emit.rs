@@ -51,7 +51,6 @@ impl Mapping {
             self.retain(),
             self.schema(),
             self.upgrade(),
-            self.optionize(),
             self.downgrade(),
         ];
         let declarations = &self.declarations;

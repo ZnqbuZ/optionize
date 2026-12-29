@@ -1,5 +1,7 @@
 use core::error::Error;
 
+use crate::Same;
+
 /// Turns an object into the complete subject, if no required field is missing.
 ///
 /// The macro implements this trait for the object unless the struct has the option `partial`
@@ -26,8 +28,8 @@ use core::error::Error;
 /// assert_eq!(config.value, "node");
 /// ```
 ///
-/// If an object has several subjects, name one as the parameter of the trait, unless the type of
-/// the result is already known:
+/// If an object has several subjects, name one in the call, unless the type of the result is
+/// already known:
 ///
 /// ```rust
 /// use optionize::{optionized, Upgrade};
@@ -40,10 +42,10 @@ use core::error::Error;
 /// struct Second { value: u32 }
 ///
 /// let patch = Patch { value: Some(7) };
-/// Upgrade::<First>::validate(&patch).unwrap();
+/// patch.validate::<First>().unwrap();
 /// let first: First = patch.upgrade().unwrap();
 /// assert_eq!(first.value, 7);
-/// let second = Upgrade::<Second>::upgrade(Patch { value: Some(9) }).unwrap();
+/// let second = Patch { value: Some(9) }.upgrade::<Second>().unwrap();
 /// assert_eq!(second.value, 9);
 /// ```
 ///
@@ -106,9 +108,9 @@ use core::error::Error;
 /// #     #[optionize(skip)]
 /// #     marker: PhantomData<Value>,
 /// # }
-/// let config: Config<String> = Patch { value: Some(7) }.upgrade().unwrap();
+/// let config = Patch { value: Some(7) }.upgrade::<Config<String>>().unwrap();
 /// assert_eq!(config.value, 7);
-/// Upgrade::<Config<String>>::validate(&Patch { value: Some(7) }).unwrap();
+/// Patch { value: Some(7) }.validate::<Config<String>>().unwrap();
 /// ```
 #[diagnostic::on_unimplemented(
     message = "The type `{Self}` cannot be upgraded to `{Subject}`",
@@ -128,7 +130,9 @@ pub trait Upgrade<Subject>: Sized {
     ///
     /// It does not convert any values, so [`upgrade`](Self::upgrade) can still fail afterwards
     /// if a field has a fallible conversion.
-    fn validate(&self) -> Result<(), Self::UpgradeErrors>;
+    fn validate<_Subject: Same<Subject>>(&self) -> Result<(), Self::UpgradeErrors>
+    where
+        Subject: Same<_Subject>;
 
     /// Turns the object into the subject, or returns the errors.
     ///
@@ -140,43 +144,45 @@ pub trait Upgrade<Subject>: Sized {
     /// default function gets a reference to the object, and may change a nested object that
     /// contains a `Cell` or the like. If the nested object is then no longer complete, this is
     /// reported as an error of its field.
-    fn upgrade(self) -> Result<Subject, Self::UpgradeErrors>;
+    fn upgrade<_Subject: Same<Subject>>(self) -> Result<Subject, Self::UpgradeErrors>
+    where
+        Subject: Same<_Subject>;
 }
 
 /// Turns a complete subject into an object that has an update for every field. This is the
 /// opposite of [`Upgrade`].
 ///
-/// The macro implements this trait for the object if every field can be converted into the type
-/// that the object has for it, and if every nested object implements this trait as well. The
-/// subject does not implement it, but has the method [`downgrade`](Downgrade::downgrade):
+/// The macro implements this trait for the subject if every field can be converted into the
+/// type that the object has for it, and if every nested struct implements this trait as well.
 ///
-/// ```compile_fail,E0277
-/// use optionize::{optionized, Optionize};
+/// If the subject has only one object, `subject.downgrade()` infers it. If there are several,
+/// name one in the call, unless the type of the result is already known:
+///
+/// ```rust
+/// use optionize::{optionized, Downgrade};
+/// struct Config { port: u16 }
 /// #[optionized]
-/// struct Config { enabled: bool }
-/// fn accept_partial<Patch: Optionize<Config>>(_: Patch) {}
-/// accept_partial(ConfigOptional { enabled: Some(true) });
-/// accept_partial(Config { enabled: true });
+/// #[optionize(subject = Config)]
+/// struct Patch { port: Option<u16> }
+/// #[optionized]
+/// #[optionize(subject = Config)]
+/// struct Preset { port: Option<u16> }
+///
+/// assert_eq!(Config { port: 80 }.downgrade::<Patch>().port, Some(80));
+/// let preset: Preset = Config { port: 80 }.downgrade();
+/// assert_eq!(preset.port, Some(80));
+///
+/// // The method can also be passed as a function:
+/// let configs = [Config { port: 80 }, Config { port: 81 }];
+/// let patches = configs.map(Config::downgrade::<Patch>);
+/// assert_eq!(patches[1].port, Some(81));
 /// ```
-pub trait Optionize<Subject>: Sized {
+pub trait Downgrade<Object>: Sized {
     /// Moves the fields of the subject into an object.
     ///
     /// An ordinary field becomes `Some`, and a flattened field stays as it is. Nested structs
-    /// are turned into their objects as well. Skipped fields are dropped.
-    fn optionize(subject: Subject) -> Self;
-}
-
-/// Does the same as [`Optionize`], but is called on the subject: `subject.downgrade()` instead
-/// of `Object::optionize(subject)`.
-///
-/// The macro implements this trait for every subject. If the subject has only one object,
-/// `subject.downgrade()` infers it.
-pub trait Downgrade<Object>: Sized {
-    /// Turns `self` into an object. See [`optionize`](Optionize::optionize).
-    fn downgrade(self) -> Object
+    /// are downgraded as well. Skipped fields are dropped.
+    fn downgrade<_Object: Same<Object>>(self) -> Object
     where
-        Object: Optionize<Self>,
-    {
-        Object::optionize(self)
-    }
+        Object: Same<_Object>;
 }

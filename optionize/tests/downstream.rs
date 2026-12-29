@@ -74,7 +74,7 @@ fn generated_mappings_run_every_operation() {
     assert_eq!(config.timeout, Seconds(9));
     assert_eq!(config.retries, 2);
 
-    let mut patch: ConfigOptional<u8> = config.downgrade();
+    let mut patch = config.downgrade::<ConfigOptional<u8>>();
     patch.retries = None;
     let config = patch.upgrade().unwrap();
     assert_eq!(config.retries, 3);
@@ -151,11 +151,11 @@ fn tuple_and_external_mappings_run_every_operation() {
     assert_eq!(patch.host, None);
     peer.load(patch);
     assert_eq!(peer.weight, None);
-    let patch: PeerPatch = peer.downgrade();
+    let patch = peer.downgrade::<PeerPatch>();
     let peer = patch.upgrade().unwrap();
     assert_eq!(peer.address, "localhost");
 
-    let patch: WirePatch = Wire { value: 4 }.downgrade();
+    let patch = Wire { value: 4 }.downgrade::<WirePatch>();
     assert_eq!(patch.value, Some(4));
     let wire = patch.upgrade().unwrap();
     assert_eq!(wire, Wire { value: 4 });
