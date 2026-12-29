@@ -91,6 +91,23 @@ pub struct Interval {
     pub every: Duration,
 }
 
+// An optional child, a one-way conversion that is compared, and attributes for
+// every wrapped field.
+#[optionized]
+#[optionize(wrapped(attrs(.., doc = "Omit to keep the current value.")))]
+#[derive(Debug, PartialEq)]
+pub struct Service {
+    #[optionize(nest)]
+    pub endpoint: Option<Endpoint>,
+    #[optionize(nest)]
+    pub limits: Limits,
+    #[optionize(as = u64, with(
+        from = Duration::from_secs,
+        eq = |timeout, seconds| timeout.as_secs() == *seconds,
+    ))]
+    pub timeout: Duration,
+}
+
 pub mod external {
     #[derive(Debug, PartialEq)]
     pub struct Peer {

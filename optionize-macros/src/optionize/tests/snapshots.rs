@@ -152,6 +152,35 @@ fn snapshots() {
             quote! { struct Deprecated { #[deprecated] old: u8, new: u8 } },
         ),
         (
+            "one_way",
+            quote! {
+                struct OneWay {
+                    #[optionize(as = u64, with(from = Duration::from_secs))]
+                    timeout: Duration,
+                    #[optionize(nest)]
+                    child: Child,
+                }
+            },
+        ),
+        (
+            "compared",
+            quote! {
+                struct Compared {
+                    #[optionize(as = u64, with(from = Duration::from_secs, eq = |d, raw| d.as_secs() == *raw))]
+                    timeout: Duration,
+                    #[optionize(flatten, as = u64, with(from = Duration::from_secs, eq = same))]
+                    interval: Duration,
+                }
+            },
+        ),
+        (
+            "optional_child",
+            quote! {
+                #[optionize(wrapped(attrs(.., serde(default))))]
+                struct OptionalChild { #[optionize(nest)] child: Option<Child> }
+            },
+        ),
+        (
             "borrowed",
             quote! {
                 #[optionize(name = "&{}Raw")]

@@ -2,11 +2,12 @@
 
 use core::marker::PhantomData;
 
-use optionize::{Downgrade, Load, Merge, Retain, Upgrade};
+use optionize::{Downgrade, Load, Merge, Retain, TryLoad, Upgrade};
 use optionize_test_downstream::external::{Peer, WirePatch};
 use optionize_test_downstream::{
     Config, ConfigOptional, Endpoint, EndpointOptional, Interval, IntervalOptional, Limits,
-    LimitsOptional, Pair, PairOptional, PeerPatch, Seconds, Snapshot, SnapshotOptional, Wire,
+    LimitsOptional, Pair, PairOptional, PeerPatch, Seconds, ServiceOptional, Snapshot,
+    SnapshotOptional, Wire,
 };
 
 fn endpoint(port: u16) -> Endpoint {
@@ -131,6 +132,41 @@ fn struct_defaults_fill_missing_fields() {
             burst: 8,
         }
     );
+}
+
+#[test]
+fn optional_children_and_one_way_conversions_run_every_operation() {
+    let patch = |endpoint, timeout| ServiceOptional {
+        endpoint,
+        limits: Some(LimitsOptional {
+            connections: Some(1),
+            retries: None,
+        }),
+        timeout,
+    };
+    let mut service = patch(Some(None), Some(2)).upgrade().unwrap();
+    assert_eq!(service.endpoint, None);
+    assert_eq!(service.limits.burst, 8);
+
+    let incomplete = EndpointOptional {
+        host: None,
+        port: Some(80),
+    };
+    assert!(
+        service
+            .try_load(patch(Some(Some(incomplete)), Some(9)))
+            .is_err()
+    );
+    assert_eq!(service.timeout.as_secs(), 2);
+    let complete = || EndpointOptional {
+        host: Some("localhost".into()),
+        port: Some(80),
+    };
+    service
+        .try_load(patch(Some(Some(complete())), Some(3)))
+        .unwrap();
+    assert_eq!(service.endpoint, Some(endpoint(80)));
+    assert!(!patch(Some(Some(complete())), Some(3)).retain(&service));
 }
 
 #[test]
