@@ -4,8 +4,7 @@ use crate::Same;
 
 /// Turns an object into the complete subject, if no required field is missing.
 ///
-/// The macro implements this trait for the object unless the struct has the option `partial`
-/// without `upgradable`.
+/// The macro implements this trait for the object unless the struct has the option `partial`.
 ///
 /// `Subject` is a parameter of the trait for two reasons. A crate can implement the trait for
 /// an object from another crate, such as a generated protobuf struct. And an object can have
@@ -86,7 +85,7 @@ use crate::Same;
 /// use optionize::{optionized, Upgrade};
 /// struct Patch { value: Option<u32> }
 /// #[optionized]
-/// #[optionize(object = Patch, partial(upgradable))]
+/// #[optionize(object = Patch)]
 /// struct Config<Value> {
 ///     value: u32,
 ///     #[optionize(skip)]
@@ -102,7 +101,7 @@ use crate::Same;
 /// # use optionize::{optionized, Upgrade};
 /// # struct Patch { value: Option<u32> }
 /// # #[optionized]
-/// # #[optionize(object = Patch, partial(upgradable))]
+/// # #[optionize(object = Patch)]
 /// # struct Config<Value> {
 /// #     value: u32,
 /// #     #[optionize(skip)]
@@ -115,7 +114,7 @@ use crate::Same;
 #[diagnostic::on_unimplemented(
     message = "The type `{Self}` cannot be upgraded to `{Subject}`",
     label = "lacks upgrade logic",
-    note = "Ensure the subject of `{Self}` is not annotated partial, or is annotated with `#[optionize(partial(upgradable))]`"
+    note = "`{Self}` has no upgrade logic when its struct is annotated with `#[optionize(partial)]`"
 )]
 pub trait Upgrade<Subject>: Sized {
     /// The errors of [`validate`](Self::validate) and [`upgrade`](Self::upgrade). The macro

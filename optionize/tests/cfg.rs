@@ -27,7 +27,6 @@ fn cfg_filters_fields_before_parsing_attributes_and_generating_operations() {
 }
 
 #[optionized]
-#[optionize(partial(upgradable))]
 struct Tuple(
     #[cfg(any())] MissingType,
     bool,
@@ -57,7 +56,7 @@ fn cfg_and_skip_preserve_effective_tuple_indices() {
 }
 
 #[optionized]
-#[optionize(subject = models::Subject, partial(upgradable))]
+#[optionize(subject = models::Subject)]
 struct SubjectPatch {
     enabled: Option<bool>,
     count: Option<u32>,

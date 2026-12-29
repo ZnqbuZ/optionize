@@ -8,7 +8,7 @@
 //! - [Missing, clearing, and setting values](#missing-clearing-and-setting-values)
 //! - [Upgrade defaults](#upgrade-defaults)
 //! - [Names and inherited attributes](#names-and-inherited-attributes)
-//! - [Partial structs and skipped fields](#partial-structs-and-skipped-fields)
+//! - [Skipped fields and partial structs](#skipped-fields-and-partial-structs)
 //! - [Generics, markers, tuples, and units](#generics-markers-tuples-and-units)
 //! - [Flattened fields](#flattened-fields)
 //! - [Nested patches](#nested-patches)
@@ -222,8 +222,8 @@
 //! ```
 //!
 //! `default` cannot be combined with `flatten`, because flattened fields are
-//! always supplied. With `partial`, it requires `upgradable`, because only
-//! upgrading fills missing fields. Standard defaults add `FieldType: Default`, or
+//! always supplied, nor with `partial`, because only upgrading fills missing
+//! fields. Standard defaults add `FieldType: Default`, or
 //! `Subject: Default` on the struct, only to the upgrade implementation; other
 //! operations remain available without that bound.
 //! Defaults cannot fail, but may panic. Functions should not invalidate
@@ -334,13 +334,41 @@
 //! needs_clone::<ConfigOptional>();
 //! ```
 //!
-//! ## Partial structs and skipped fields
+//! ## Skipped fields and partial structs
+//!
+//! `skip` removes a field from the object and leaves that subject field untouched
+//! when patching. During upgrading, the field uses its own `default`, as in
+//! `#[optionize(skip, default = value)]`, then the struct's `default`, then
+//! `Default::default()`. It follows the same initialization rules as ordinary
+//! upgrade defaults and can inspect the original object. `skip` can be combined
+//! with `default`, but not other field options.
+//!
+//! ```rust
+//! use optionize::{optionized, Load, Upgrade};
+//!
+//! #[optionized]
+//! struct Config {
+//!     port: u16,
+//!     #[optionize(skip)]
+//!     connections: Vec<u32>,
+//!     #[optionize(skip, default = 3)]
+//!     retries: u8,
+//! }
+//!
+//! let mut config = ConfigOptional { port: Some(8080) }.upgrade().unwrap();
+//! assert!(config.connections.is_empty());
+//! assert_eq!(config.retries, 3);
+//!
+//! config.connections.push(7);
+//! config.load(ConfigOptional { port: Some(9090) });
+//! assert_eq!(config.port, 9090);
+//! assert_eq!(config.connections, [7]); // Not part of the object.
+//! ```
 //!
 //! By default, objects implement [`Merge`], [`Retain`], [`TryPatch`], [`Upgrade`],
-//! and, unless a conversion can fail, [`Patch`].
-//! `partial` disables validation and upgrading. It also permits `skip`, which
-//! removes a field from the object and leaves that subject field untouched when
-//! patching. A skipped field need not implement `Default` when upgrading is disabled.
+//! and, unless a conversion can fail, [`Patch`]. `partial` leaves out [`Upgrade`],
+//! for objects that only update existing subjects. Their skipped fields then need
+//! no default:
 //!
 //! ```rust
 //! use optionize::{optionized, Load, Downgrade};
@@ -360,7 +388,7 @@
 //! assert_eq!(config.connection.0, 7);
 //! ```
 //!
-//! A partial-only object cannot be upgraded:
+//! Such an object cannot be upgraded:
 //!
 //! ```compile_fail
 //! use optionize::{optionized, Upgrade};
@@ -368,33 +396,6 @@
 //! #[optionize(partial)]
 //! struct Config { port: u16 }
 //! ConfigOptional { port: Some(8080) }.upgrade();
-//! ```
-//!
-//! Use `partial(upgradable)` to retain upgrading while allowing skipped fields.
-//! During upgrading, a skipped field uses its own `default`, as in
-//! `#[optionize(skip, default = value)]`, then the struct's `default`, then
-//! `Default::default()`. It follows the same initialization rules as ordinary
-//! upgrade defaults and can inspect the original object. `skip` can be combined
-//! with `default`, but not other field options.
-//!
-//! ```rust
-//! use optionize::{optionized, Upgrade};
-//!
-//! #[optionized]
-//! #[optionize(partial(upgradable))]
-//! struct Config {
-//!     port: u16,
-//!     #[optionize(skip)]
-//!     connections: Vec<u32>,
-//!     #[optionize(skip, default = 3)]
-//!     retries: u8,
-//! }
-//!
-//! let patch = ConfigOptional { port: Some(8080) };
-//! assert!(patch.validate().is_ok());
-//! let config = patch.upgrade().unwrap();
-//! assert!(config.connections.is_empty());
-//! assert_eq!(config.retries, 3);
 //! ```
 //!
 //! ## Generics, markers, tuples, and units
@@ -433,7 +434,7 @@
 //! ```
 //!
 //! If skipping fields leaves a type or lifetime parameter unused, add
-//! `partial(marked)` to inject a `PhantomData` field. Named structs use an available
+//! `marked` to inject a `PhantomData` field. Named structs use an available
 //! `_marker` name by default; `marked(name = ...)` chooses one explicitly.
 //! `marked(attrs(...))` uses the same attribute-selection rules, starting from
 //! the marker's default `#[doc(hidden)]` attribute. For example,
@@ -444,7 +445,7 @@
 //! use optionize::{optionized, Upgrade};
 //!
 //! #[optionized]
-//! #[optionize(partial(upgradable, marked(name = data, attrs(doc = "Tracks the data type."))))]
+//! #[optionize(marked(name = data, attrs(doc = "Tracks the data type.")))]
 //! struct Config<Data: Default> {
 //!     port: u16,
 //!     #[optionize(skip)]
@@ -469,7 +470,7 @@
 //! #[optionized]
 //! struct Empty;
 //! #[optionized]
-//! #[optionize(partial(upgradable, marked))]
+//! #[optionize(marked)]
 //! struct Tagged;
 //!
 //! let address = AddressOptional(Some("localhost".into()), Some(8080)).upgrade().unwrap();
@@ -759,7 +760,7 @@
 //! `object = ...` generates trait implementations for an existing object instead
 //! of generating another struct. Its fields must match the mapping's types, names,
 //! `flatten`, `skip`, and `nest` choices. It cannot be combined with struct-level
-//! `name`, `attrs`, `subject`, or `partial(marked)`.
+//! `name`, `attrs`, `subject`, or `marked`.
 //!
 //! `object` and `subject` both accept an unquoted type path or a string template.
 //! In strings, `{}` is replaced with the annotated struct's name. Generic arguments
@@ -1187,7 +1188,8 @@ extern crate self as optionize;
 ///
 /// ## Struct-level attributes
 ///
-/// Configure the mapping with `#[optionize(name = "...", attrs(...), partial(...), default)]`,
+/// Configure the mapping with
+/// `#[optionize(name = "...", attrs(...), partial, marked, default)]`,
 /// optionally selecting either `object = ...` or `subject = ...`.
 /// Use `#[optionized(crate = path)]` to override automatic crate-path detection.
 ///
@@ -1200,7 +1202,7 @@ extern crate self as optionize;
 ///   Accepts a string template (`"pb::{}Optional<Value>"`) or an unquoted type path
 ///   (`pb::Config::<Value>`). In strings, `{}` is replaced with the subject's name.
 ///   Generic arguments must be explicit; unquoted generic paths use `::<Value>`.
-///   This cannot be combined with `subject`, `name`, `attrs`, or `partial(marked)`.
+///   This cannot be combined with `subject`, `name`, `attrs`, or `marked`.
 ///   `object = &path` or `object = "&'o path"` borrows the object like `name = "&{}.."` does;
 ///   a lifetime requires the quoted form. A lifetime that is a parameter of the struct
 ///   lets the subject borrow from the object.
@@ -1222,19 +1224,19 @@ extern crate self as optionize;
 ///   Repeated lists are combined; `attrs()` alone clears inherited attributes but
 ///   does not reset other lists. Inherited attributes keep their order and are
 ///   copied at most once per original attribute; explicit attributes are not deduplicated.
-/// - `partial`: Disables the validation and upgrading generated by default, while allowing skipped fields.
-///   - `upgradable`: Implements the `Upgrade` trait, allowing the partial struct to be validated and "upgraded" to the full struct.
-///   - `marked`: If the original struct has type parameters or lifetimes that are not used by the generated struct (e.g., due to skipped fields),
-///     the generated struct will fail to compile. `marked` injects a `PhantomData` field to consume those generic parameters.
-///     - For unit structs, this changes the generated struct to a tuple struct (or a named struct if `name` is specified).
-///     - Use `marked(name = my_marker)` to explicitly name the injected `PhantomData` field.
-///     - `marked(attrs(...))` applies the same selection rules to the marker's default `#[doc(hidden)]` attribute.
+/// - `partial`: Leaves out `Upgrade`, for objects that only update existing subjects. Skipped fields then need no default.
+///   This cannot be combined with `default`.
+/// - `marked`: If the original struct has type parameters or lifetimes that are not used by the generated struct (e.g., due to skipped fields),
+///   the generated struct will fail to compile. `marked` injects a `PhantomData` field to consume those generic parameters.
+///   - For unit structs, this changes the generated struct to a tuple struct (or a named struct if `name` is specified).
+///   - Use `marked(name = my_marker)` to explicitly name the injected `PhantomData` field.
+///   - `marked(attrs(...))` applies the same selection rules to the marker's default `#[doc(hidden)]` attribute.
 /// - `default`: During upgrading, fills every missing field without a `default` of its own,
 ///   including skipped fields, from the subject's `Default::default()`. `default = value`
 ///   and `default(function)` supply the subject like the field option supplies the field's
 ///   value; the function is of type `fn(&Object) -> Subject`.
-///   The subject is built at most once, only when such a field is missing. With `partial`,
-///   requires `upgradable`.
+///   The subject is built at most once, only when such a field is missing. Cannot be
+///   combined with `partial`.
 ///
 /// ## Field-level attributes
 ///
@@ -1248,7 +1250,6 @@ extern crate self as optionize;
 /// - `flatten`: Instructs the macro **not** to wrap the field's type in `Option<Value>`. The field will have the exact same type in the generated struct,
 ///   so it always takes part in patching and merging, even when its own value is `None`.
 /// - `skip`: Removes the field entirely from the generated struct.
-///   - Requires `partial` or `partial(upgradable)` on the struct.
 ///   - With `subject = ...`, declare the unmanaged subject field with its subject type;
 ///     the macro removes it from the local object.
 ///   - If skipping fields leaves a generic parameter unused in a generated object, use `marked` to consume it.
@@ -1262,7 +1263,7 @@ extern crate self as optionize;
 ///   Skipped fields always use the default. Defaults are evaluated after initial validation, before
 ///   any fields are moved, and functions see the original object. Explicit clears never trigger defaults.
 ///   Defaults do not affect patching, merging, or retaining. They cannot be combined with
-///   `flatten`, and require `upgradable` with `partial` on the struct.
+///   `flatten`, nor with `partial` on the struct.
 /// - `nest = Type` or `nest = "Type"`: Delegates this field to a nested object that implements
 ///   `Merge` and `TryPatch` (and `Upgrade` when upgrading is enabled), and into which the
 ///   nested subject can `Downgrade`; the parent implements `Patch` only when the nested object

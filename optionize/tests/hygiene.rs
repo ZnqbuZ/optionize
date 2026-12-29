@@ -42,7 +42,7 @@ fn generated_lifetimes_avoid_field_and_where_clause_binders() {
     use optionize::{Patch, optionized};
 
     #[optionized]
-    #[optionize(partial(marked))]
+    #[optionize(partial, marked)]
     struct CallbackConfig<Callback>
     where
         Callback: for<'s> Fn(&'s str),

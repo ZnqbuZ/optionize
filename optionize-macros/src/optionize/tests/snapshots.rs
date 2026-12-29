@@ -43,7 +43,7 @@ fn snapshots() {
         (
             "marked",
             quote! {
-                #[optionize(partial(upgradable, marked))]
+                #[optionize(marked)]
                 struct Marked<Value> { a: u8, #[optionize(skip)] marker: PhantomData<Value> }
             },
         ),
@@ -70,7 +70,7 @@ fn snapshots() {
         (
             "struct_default",
             quote! {
-                #[optionize(partial(upgradable), default = Fallback { a: 1, b: 2 })]
+                #[optionize(default = Fallback { a: 1, b: 2 })]
                 struct Fallback { a: u8, #[optionize(skip)] b: u8 }
             },
         ),

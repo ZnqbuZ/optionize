@@ -4,7 +4,7 @@ use optionize::{Downgrade, Load, Merge, Retain, Upgrade, optionized};
 use optionize_test_models as models;
 
 #[optionized]
-#[optionize(subject = models::Subject, partial(upgradable))]
+#[optionize(subject = models::Subject)]
 struct PartialSubjectPatch {
     enabled: Option<bool>,
     count: Option<u32>,
@@ -239,7 +239,7 @@ fn subject_skips_preserve_tuple_indices_and_compact_object_fields() {
     use optionize::Retain;
 
     #[optionized]
-    #[optionize(subject = models::TupleSubject, partial(upgradable))]
+    #[optionize(subject = models::TupleSubject)]
     struct PartialTuplePatch(#[optionize(skip, default = 7)] u32, Option<String>);
 
     let mut subject = models::TupleSubject(9, String::from("old"));
@@ -281,13 +281,13 @@ fn subject_mapping_preserves_nested_patch_types() {
 #[test]
 fn subject_markers_preserve_generic_parameters_when_fields_are_skipped() {
     #[optionized]
-    #[optionize(subject = models::GenericSubject::<Value>, partial(marked, upgradable))]
+    #[optionize(subject = models::GenericSubject::<Value>, marked)]
     struct MarkedPatch<Value> {
         value: Option<Value>,
     }
 
     #[optionized]
-    #[optionize(subject = models::GenericSubject::<Value>, partial(marked, upgradable))]
+    #[optionize(subject = models::GenericSubject::<Value>, marked)]
     struct SkippedPatch<Value: Default> {
         #[optionize(skip)]
         value: Value,
@@ -312,11 +312,11 @@ fn subject_markers_preserve_generic_parameters_when_fields_are_skipped() {
 #[test]
 fn subject_markers_support_tuple_and_unit_objects() {
     #[optionized]
-    #[optionize(subject = models::TupleSubject, partial(marked, upgradable))]
+    #[optionize(subject = models::TupleSubject, marked)]
     struct MarkedTuplePatch(#[optionize(skip, default = 7)] u32, Option<String>);
 
     #[optionized]
-    #[optionize(subject = models::UnitSubject, partial(marked, upgradable))]
+    #[optionize(subject = models::UnitSubject, marked)]
     struct MarkedUnitPatch;
 
     let baseline = models::TupleSubject(9, String::from("same"));

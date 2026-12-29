@@ -89,7 +89,7 @@ fn attributes_handle_cfg_attr_selectors_and_filtered_tuple_fields() {
 #[optionized]
 #[optionize(
     attrs(.., -derive, derive(Debug, Default, PartialEq)),
-    partial(marked(name = marker, attrs(.., doc = "The subject marker.")), upgradable)
+    marked(name = marker, attrs(.., doc = "The subject marker."))
 )]
 #[derive(Debug, PartialEq)]
 struct Marked<Value: Default> {

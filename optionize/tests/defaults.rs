@@ -8,7 +8,6 @@ use optionize_test_models as models;
 struct Payload(String);
 
 #[optionized]
-#[optionize(partial(upgradable))]
 struct Config {
     payload: Payload,
     #[optionize(flatten)]
@@ -203,7 +202,7 @@ struct ExternalObject {
 }
 
 #[optionized]
-#[optionize(subject = models::Subject, partial(upgradable))]
+#[optionize(subject = models::Subject)]
 struct ExternalSubjectPatch {
     #[optionize(default = true)]
     enabled: Option<bool>,
@@ -243,7 +242,6 @@ fn defaults_support_both_external_mapping_directions_and_named_functions() {
 }
 
 #[optionized]
-#[optionize(partial(upgradable))]
 struct Tuple(
     #[optionize(default(|object| object.1.as_deref().map_or(0, str::len)))] usize,
     String,
@@ -386,7 +384,7 @@ mod shared_state {
 }
 
 #[optionized]
-#[optionize(default, partial(upgradable))]
+#[optionize(default)]
 struct Server {
     host: String,
     port: u16,
@@ -489,7 +487,6 @@ fn struct_defaults_run_once_only_when_a_field_is_missing() {
 #[optionized]
 #[optionize(
     subject = models::Subject,
-    partial(upgradable),
     default = models::Subject {
         enabled: true,
         count: 1,

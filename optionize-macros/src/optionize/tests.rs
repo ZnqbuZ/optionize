@@ -70,7 +70,7 @@ fn attributes_reject_conflicting_mapping_options() {
             "`attrs` cannot be used when `object` or `subject` is specified",
         ),
         (
-            quote!(object = Patch, partial(marked)),
+            quote!(object = Patch, marked),
             "`marked` cannot be used when `object` is specified",
         ),
     ];
@@ -87,7 +87,7 @@ fn attributes_reject_conflicting_mapping_options() {
 #[test]
 fn attributes_report_all_independent_mapping_conflicts() {
     let messages = errors(quote! {
-        #[optionize(object = Patch, subject = Config, name = "{}Patch", attrs(), partial(marked))]
+        #[optionize(object = Patch, subject = Config, name = "{}Patch", attrs(), marked)]
         struct Local { value: u32 }
     });
     assert_eq!(messages.len(), 4, "{messages:?}");
@@ -137,7 +137,7 @@ fn attributes_report_all_independent_field_conflicts() {
 
 #[test]
 fn defaults_require_upgrading() {
-    for partial in [quote!(partial), quote!(partial(marked))] {
+    for partial in [quote!(partial), quote!(partial, marked)] {
         let messages = errors(quote! {
             #[optionize(#partial)]
             struct Config<Value> {
@@ -148,7 +148,7 @@ fn defaults_require_upgrading() {
             }
         });
         assert_eq!(
-            messages, ["`default` requires `upgradable` when `partial` is specified"; 2],
+            messages, ["`default` cannot be used with `partial`"; 2],
             "{partial}"
         );
 
@@ -160,13 +160,13 @@ fn defaults_require_upgrading() {
         });
         assert_eq!(
             messages,
-            ["`default` requires `upgradable` when `partial` is specified"],
+            ["`default` cannot be used with `partial`"],
             "{partial}"
         );
     }
 
     let output = parse(quote! {
-        #[optionize(partial(upgradable), default)]
+        #[optionize(default)]
         struct Config {
             #[optionize(default = 1)]
             value: u32,
@@ -262,22 +262,13 @@ fn attributes_reject_options_in_incompatible_struct_shapes() {
     let cases = [
         (
             quote!(
-                struct Config {
-                    #[optionize(skip)]
-                    value: u32,
-                }
-            ),
-            "`skip` attribute is only allowed when `partial` is specified",
-        ),
-        (
-            quote!(
                 struct Config(#[optionize(name = "value")] u32);
             ),
             "`name` attribute cannot be used on unnamed fields",
         ),
         (
             quote!(
-                #[optionize(partial(marked(name = marker)))]
+                #[optionize(marked(name = marker))]
                 struct Config(u32);
             ),
             "`name` attribute cannot be used on unnamed structs",

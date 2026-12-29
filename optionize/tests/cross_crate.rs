@@ -48,7 +48,7 @@ struct GenericSubject<Value> {
 }
 
 #[optionized]
-#[optionize(partial(marked, upgradable))]
+#[optionize(marked)]
 #[derive(Debug, PartialEq)]
 struct GenericNested<Subject, Patch> {
     #[optionize(nest = "Patch")]
@@ -58,7 +58,7 @@ struct GenericNested<Subject, Patch> {
 }
 
 #[optionized]
-#[optionize(object = "models::ErasedGeneric", partial(upgradable))]
+#[optionize(object = "models::ErasedGeneric")]
 #[derive(Debug, PartialEq)]
 struct SubjectOnlyGeneric<Value> {
     value: u32,

@@ -43,8 +43,7 @@ pub struct Mapping {
     /// The part of a struct literal that sets the `PhantomData` field in the object, such as
     /// `_marker: PhantomData,`. The object only has this field with the option `marked`.
     pub marker: Option<TokenStream>,
-    /// Whether the object implements `Upgrade`, which it does unless there is `partial` without
-    /// `upgradable`.
+    /// Whether the object implements `Upgrade`, which it does unless there is `partial`.
     pub upgradable: bool,
     /// The function in the option `default` of the struct.
     pub default: Option<KeyedValue<Bounded<Expr>>>,
@@ -252,18 +251,11 @@ impl Mapping {
                 "`optionized` can only be applied to structs",
             ));
         };
-        let (partial, upgradable, marked) = match args.partial {
-            Some(partial) => {
-                let partial = partial.into_inner().unwrap_or_default();
-                (true, partial.upgradable.is_present(), partial.marked)
-            }
-            None => (false, true, None),
-        };
+        let upgradable = !args.partial.is_present();
         let fields = {
             let context = Context {
                 krate,
                 ownership: &ownership,
-                partial,
                 upgradable,
                 has_default: args.default.is_some(),
                 side,
@@ -289,7 +281,7 @@ impl Mapping {
         };
         // `marked` adds a `PhantomData` to the object, which uses all generic parameters of the
         // subject.
-        let marker = marked.and_then(|marked| {
+        let marker = args.marked.and_then(|marked| {
             let span = marked.span();
             let MarkedArgs { name, attrs } = marked.into_inner().unwrap_or_default();
             let ident = match (&data.fields, name) {

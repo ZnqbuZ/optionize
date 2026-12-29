@@ -34,9 +34,9 @@ CASES = {
     "marked_list": ("`marked` cannot be used when `object` is specified", "marked"),
     "default_callback_flatten": ("`default` cannot be used with `flatten`", "default"),
     "subject_qualified": ("`subject` cannot be a qualified path", "Config"),
-    "default_partial": ("`default` requires `upgradable` when `partial` is specified", "default"),
+    "default_partial": ("`default` cannot be used with `partial`", "default"),
     "struct_default_trait": ("the trait bound `Config: Default` is not satisfied", "default"),
-    "struct_default_partial": ("`default` requires `upgradable` when `partial` is specified", "default"),
+    "struct_default_partial": ("`default` cannot be used with `partial`", "default"),
     "try_from_from": ("`try_from` cannot be combined with `from`", "try_from"),
     "try_into_forward": ("`try_into` would make downgrading fallible", "try_into"),
     "try_from_reverse": ("`try_from` would make downgrading fallible", "try_from"),
@@ -45,6 +45,7 @@ CASES = {
     "as_missing_from": ("the trait bound `Seconds: From<Timeout>` is not satisfied", "[optionize(as = Seconds)]"),
     "retain_incomparable": ("can't compare `Connection` with `Connection`", "current"),
     "retain_unrelated": ("`ConfigOptional` cannot be compared with `u16`", "port"),
+    "skip_without_default": ("the trait bound `Connection: Default` is not satisfied", "[optionize(skip)]"),
 }
 
 

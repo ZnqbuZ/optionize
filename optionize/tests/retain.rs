@@ -60,7 +60,7 @@ struct Flattened {
 }
 
 #[optionized]
-#[optionize(partial(marked))]
+#[optionize(partial, marked)]
 #[derive(Debug)]
 struct Marked<Value> {
     value: u32,

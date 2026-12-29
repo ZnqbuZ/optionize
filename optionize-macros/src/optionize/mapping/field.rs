@@ -103,10 +103,7 @@ pub enum DefaultValue {
 pub struct Context<'c> {
     pub krate: &'c Crate,
     pub ownership: &'c Ownership,
-    /// Whether the struct has the option `partial`. Only then can fields be skipped.
-    pub partial: bool,
-    /// Whether the object implements `Upgrade`, which it does unless there is `partial` without
-    /// `upgradable`.
+    /// Whether the object implements `Upgrade`, which it does unless there is `partial`.
     pub upgradable: bool,
     /// Whether the struct has the option `default`.
     pub has_default: bool,
@@ -174,12 +171,6 @@ impl FieldIr {
         };
 
         let skip = args.skip.is_present();
-        if skip && !context.partial {
-            return Err(Error::new(
-                args.skip.span(),
-                "`skip` attribute is only allowed when `partial` is specified",
-            ));
-        }
         let wrapped = !args.flatten.is_present();
         // The type that the user has declared, without the `Option` around it. Such an `Option`
         // is only there if the annotated struct is the object, because the user then declares
@@ -310,11 +301,11 @@ impl FieldIr {
                 member,
                 managed: (!skip).then_some(Managed { wrapped, value }),
                 default: match args.default {
-                    // Only upgrading uses the default.
+                    // Only upgrading uses the default, and `partial` disables upgrading.
                     Some(default) if !context.upgradable => {
                         return Err(Error::new(
                             default.span(),
-                            "`default` requires `upgradable` when `partial` is specified",
+                            "`default` cannot be used with `partial`",
                         ));
                     }
                     // The object always has a value for a flattened field.

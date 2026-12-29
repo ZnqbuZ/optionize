@@ -30,7 +30,7 @@ impl From<Seconds> for u64 {
 }
 
 #[optionized]
-#[optionize(partial(upgradable, marked))]
+#[optionize(marked)]
 #[derive(Debug, Default, PartialEq)]
 pub struct Config<'a, Data: Default> {
     pub name: &'a str,
@@ -64,7 +64,7 @@ pub struct Snapshot {
 }
 
 #[optionized]
-#[optionize(default, partial(upgradable))]
+#[optionize(default)]
 #[derive(Debug, PartialEq)]
 pub struct Limits {
     pub connections: u32,

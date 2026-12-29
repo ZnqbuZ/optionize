@@ -36,20 +36,13 @@ pub struct MarkedArgs {
     pub attrs: AttributeArgs,
 }
 
-/// The options in `partial(...)`.
-#[derive(Debug, Default, FromMeta)]
-#[darling(default)]
-pub struct PartialArgs {
-    pub upgradable: Flag,
-    pub marked: Option<KeyedValue<Override<MarkedArgs>>>,
-}
-
 #[derive(Debug, Default, FromAttributes)]
 #[darling(default, attributes(optionize), and_then = Self::check)]
 pub struct StructArgs {
     #[darling(flatten)]
     pub general: GeneralArgs,
-    pub partial: Option<KeyedValue<Override<PartialArgs>>>,
+    pub partial: Flag,
+    pub marked: Option<KeyedValue<Override<MarkedArgs>>>,
     /// The type of the object. If it is a reference, such as `&Object` or `&'a Object`, the macro
     /// implements `TryPatch`, `Patch`, and `Upgrade` for this reference instead of `Object`. The
     /// same applies to `name`.
@@ -90,9 +83,7 @@ impl StructArgs {
         }
 
         if self.object.is_some()
-            && let Some(partial) = &self.partial
-            && let Override::Explicit(partial) = &**partial
-            && let Some(marked) = &partial.marked
+            && let Some(marked) = &self.marked
         {
             // `marked` changes the declaration of the object, but with `object = ...`, the user
             // has already declared it.
@@ -102,15 +93,12 @@ impl StructArgs {
             );
         }
 
-        if let Some(default) = &self.default
-            && let Some(partial) = &self.partial
-            && !matches!(&**partial, Override::Explicit(partial) if partial.upgradable.is_present())
+        if self.partial.is_present()
+            && let Some(default) = &self.default
         {
             errors.push(
-                darling::Error::custom(
-                    "`default` requires `upgradable` when `partial` is specified",
-                )
-                .with_span(&default.span()),
+                darling::Error::custom("`default` cannot be used with `partial`")
+                    .with_span(&default.span()),
             );
         }
 

@@ -124,7 +124,6 @@ fn attributes_accumulate_derives_and_expand_name_templates() {
 }
 
 #[optionized]
-#[optionize(partial(upgradable))]
 #[derive(Debug, PartialEq)]
 struct Skipped {
     #[optionize(skip, default = 42)]
@@ -165,7 +164,6 @@ fn skip_evaluates_defaults_only_when_upgrade_succeeds() {
     struct Connection(usize);
 
     #[optionized]
-    #[optionize(partial(upgradable))]
     struct Config {
         #[optionize(skip, default = Connection(CONSTRUCTIONS.fetch_add(1, Ordering::SeqCst)))]
         connection: Connection,
@@ -218,17 +216,17 @@ fn partial_skips_fields_without_default_or_upgrade() {
 #[test]
 fn marked_preserves_tuple_fields_and_supports_both_unit_shapes() {
     #[optionized]
-    #[optionize(partial(marked, upgradable))]
+    #[optionize(marked)]
     #[derive(Debug, PartialEq)]
     struct Tuple(u32, #[optionize(skip)] String, #[optionize(flatten)] u32);
 
     #[optionized]
-    #[optionize(partial(marked, upgradable))]
+    #[optionize(marked)]
     #[derive(Debug, PartialEq)]
     struct Unit;
 
     #[optionized]
-    #[optionize(partial(marked(name = marker), upgradable))]
+    #[optionize(marked(name = marker))]
     #[derive(Debug, PartialEq)]
     struct NamedUnit;
 
@@ -250,7 +248,7 @@ fn marked_preserves_tuple_fields_and_supports_both_unit_shapes() {
 #[test]
 fn marked_avoids_existing_field_names() {
     #[optionized]
-    #[optionize(partial(marked, upgradable))]
+    #[optionize(marked)]
     #[derive(Debug, PartialEq)]
     struct Config {
         r#_marker: u32,
@@ -274,7 +272,7 @@ fn marked_avoids_existing_field_names() {
 #[test]
 fn marked_preserves_generics_used_only_by_skipped_fields() {
     #[optionized]
-    #[optionize(partial(marked(name = marker), upgradable))]
+    #[optionize(marked(name = marker))]
     #[derive(Debug, PartialEq)]
     struct Config<Value: Default> {
         #[optionize(skip)]
