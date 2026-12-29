@@ -119,7 +119,7 @@ mod tests {
 
     use super::*;
     use crate::types::Optional;
-    use crate::{Downgrade, Merge};
+    use crate::{Comparable, Downgrade, Merge};
 
     struct Config<Value> {
         value: Value,
@@ -209,6 +209,28 @@ mod tests {
         patch.value = Some(Value(&owned));
         assert!(trim(&mut patch, &baseline));
         assert_eq!(patch.value, Some(Value(&owned)));
+    }
+
+    #[test]
+    fn comparable_bound_includes_the_object_and_the_subject() {
+        fn trim<Subject: Comparable<Patch>, Patch>(
+            patch: &mut Patch,
+            sent: &Patch,
+            current: &Subject,
+        ) -> [bool; 2] {
+            [patch.retain(sent), patch.retain(current)]
+        }
+
+        let owned = String::from("borrowed");
+        let config = || Config {
+            value: owned.as_str(),
+        };
+        let patch = |value| ConfigPatch { value };
+        for (sent, expected) in [(Some(&*owned), [false, false]), (None, [true, false])] {
+            let mut update = config().downgrade();
+            assert_eq!(trim(&mut update, &patch(sent), &config()), expected);
+            assert!(update.value.is_none());
+        }
     }
 
     #[test]

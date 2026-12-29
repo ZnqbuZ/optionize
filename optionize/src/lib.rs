@@ -68,7 +68,8 @@
 //! These operations move values; neither the subject nor its fields need `Clone`.
 //!
 //! If a type maps to several others, name one in the call: `config.downgrade::<Patch>()`,
-//! `patch.validate::<Config>()`, or `patch.upgrade::<Config>()`.
+//! `patch.validate::<Config>()`, or `patch.upgrade::<Config>()`. In generic code, the bound
+//! `Config: Optionize<Patch>` stands for all operations; see [`Optionize`].
 //!
 //! ## Missing, clearing, and setting values
 //!
@@ -1131,6 +1132,29 @@
 //! assert_eq!(patch.token.unwrap().0, "new");
 //! ```
 //!
+//! The bound [`Comparable`] covers both cases at once: a patch can be compared with another
+//! patch of the same type, and with the complete subject:
+//!
+//! ```rust
+//! use optionize::{optionized, Comparable};
+//!
+//! /// Whether anything remains to be sent.
+//! fn is_news<Subject, Patch>(patch: &mut Patch, sent: &Patch, current: &Subject) -> bool
+//! where
+//!     Subject: Comparable<Patch>,
+//! {
+//!     patch.retain(sent) && patch.retain(current)
+//! }
+//!
+//! #[optionized]
+//! struct Config { port: u16 }
+//!
+//! let (sent, current) = (ConfigOptional { port: Some(80) }, Config { port: 81 });
+//! assert!(!is_news(&mut ConfigOptional { port: Some(80) }, &sent, &current));
+//! assert!(!is_news(&mut ConfigOptional { port: Some(81) }, &sent, &current));
+//! assert!(is_news(&mut ConfigOptional { port: Some(82) }, &sent, &current));
+//! ```
+//!
 //! You can use any other type as a baseline if you implement [`Baseline`] for it.
 //! [`Baseline::trim`] removes each update for which the type already has the same value, and
 //! returns whether any update remains. [`Merge::is_empty`] checks this for all fields,
@@ -1449,7 +1473,7 @@ mod retain;
 mod types;
 mod upgrade;
 
-pub use bounds::Same;
+pub use bounds::{Comparable, Optionize, Same};
 pub use error::{Error, ErrorCollection, ErrorKind, FieldInfo, FieldPath, TypeInfo};
 pub use merge::Merge;
 pub use patch::{Load, Patch, TryLoad, TryPatch};

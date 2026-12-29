@@ -2,7 +2,9 @@
 
 use core::marker::PhantomData;
 
-use optionize::{Baseline, Downgrade, Load, Merge, Patch, Retain, TryPatch, Upgrade, optionized};
+use optionize::{
+    Baseline, Comparable, Downgrade, Load, Merge, Patch, Retain, TryPatch, Upgrade, optionized,
+};
 use optionize_test_models as models;
 
 #[optionized]
@@ -1183,4 +1185,72 @@ fn nothing_is_left_of_a_patch_that_retains_nothing() {
     // Removing the nested struct is an update.
     patch.fourth = Some(None);
     assert!(!patch.is_empty());
+}
+
+#[test]
+fn one_generic_bound_compares_with_the_subject_and_with_another_patch() {
+    fn changed<Subject: Comparable<Patch>, Patch>(
+        patch: &mut Patch,
+        sent: &Patch,
+        current: &Subject,
+    ) -> bool {
+        patch.retain(sent) && patch.retain(current)
+    }
+
+    // The values cannot be cloned, and the struct that contains them does not implement
+    // `PartialEq`.
+    let generic = |value| GenericOptional { value };
+    let current = Generic { value: NoClone(1) };
+    assert!(!changed(
+        &mut generic(Some(NoClone(1))),
+        &generic(None),
+        &current
+    ));
+    assert!(!changed(
+        &mut generic(Some(NoClone(2))),
+        &generic(Some(NoClone(2))),
+        &current
+    ));
+    assert!(changed(
+        &mut generic(Some(NoClone(2))),
+        &generic(Some(NoClone(3))),
+        &current
+    ));
+
+    // The struct contains nested objects, one of them flattened.
+    let inner = || Inner {
+        value: 1,
+        label: String::from("same"),
+    };
+    let current = Outer {
+        nested: inner(),
+        flattened: inner(),
+    };
+    let sent = Outer {
+        nested: inner(),
+        flattened: inner(),
+    }
+    .downgrade::<OuterOptional>();
+    let mut patch = OuterOptional {
+        nested: Some(InnerOptional {
+            value: Some(2),
+            label: Some(String::from("same")),
+        }),
+        flattened: empty_inner(),
+    };
+    assert!(changed(&mut patch, &sent, &current));
+    assert_eq!(patch.nested.as_ref().unwrap().value, Some(2));
+    assert_eq!(patch.nested.as_ref().unwrap().label, None);
+
+    // The subject and the object are `Option`s, as for an optional nested struct.
+    assert!(!changed(
+        &mut Some(generic(Some(NoClone(1)))),
+        &Some(generic(None)),
+        &Some(Generic { value: NoClone(1) })
+    ));
+    assert!(changed(
+        &mut None::<GenericOptional<NoClone>>,
+        &Some(generic(None)),
+        &Some(Generic { value: NoClone(1) })
+    ));
 }
