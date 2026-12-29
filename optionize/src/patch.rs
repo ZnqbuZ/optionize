@@ -1,3 +1,4 @@
+use alloc::boxed::Box;
 use core::error::Error;
 
 use crate::Upgrade;
@@ -19,10 +20,12 @@ pub trait TryPatch<Subject>: Sized {
 
     /// The errors of [`stage`](Self::stage).
     ///
-    /// Each error must be `Send + Sync + 'static`, because the parent of a nested object stores
-    /// it as the source of its own error. The collection itself may borrow. The same applies to
-    /// [`Upgrade::UpgradeErrors`].
-    type PatchErrors: IntoIterator<Item: Error + Send + Sync + 'static>;
+    /// Each error must convert into a `Box<dyn Error + Send + Sync>`, because the parent of a
+    /// nested object stores it in such a box, as the source of its own error. Every type that
+    /// implements [`Error`] and is `Send + Sync + 'static` does that, and so do some types that
+    /// do not implement [`Error`], such as `anyhow::Error` and `String`. The collection itself
+    /// may borrow. The same applies to [`Upgrade::UpgradeErrors`].
+    type PatchErrors: IntoIterator<Item: Into<Box<dyn Error + Send + Sync>>>;
 
     /// Prepares the patch for `subject`, without changing it.
     ///
@@ -170,7 +173,6 @@ impl<Subject, Object> TryPatch<Option<Subject>> for Option<Object>
 where
     Object: TryPatch<Subject, PatchErrors: From<<Object as Upgrade<Subject>>::UpgradeErrors>>
         + Upgrade<Subject>,
-    <<Object as TryPatch<Subject>>::PatchErrors as IntoIterator>::Item: 'static,
 {
     type Staged = StagedOption<Object::Staged, Subject>;
     type PatchErrors = Object::PatchErrors;
@@ -201,7 +203,6 @@ impl<'o, Subject, Object> TryPatch<Option<Subject>> for &'o Option<Object>
 where
     &'o Object: TryPatch<Subject, PatchErrors: From<<&'o Object as Upgrade<Subject>>::UpgradeErrors>>
         + Upgrade<Subject>,
-    <<&'o Object as TryPatch<Subject>>::PatchErrors as IntoIterator>::Item: 'static,
 {
     type Staged = <Option<&'o Object> as TryPatch<Option<Subject>>>::Staged;
     type PatchErrors = <&'o Object as TryPatch<Subject>>::PatchErrors;
@@ -245,13 +246,14 @@ impl<'o, Subject, Object> TryLoad<&'o Option<Object>> for Option<Subject> where
 /// The copies of [`TryPatch`] and [`Patch`] for bounds on nested objects. [`crate::field`]
 /// explains why copies are needed.
 pub mod nested {
+    use alloc::boxed::Box;
     use core::error::Error;
 
     /// Copy of [`TryPatch`](super::TryPatch).
     #[doc(hidden)]
     pub trait TryPatch<const INDEX: usize, Subject>: Sized {
         type Staged;
-        type PatchErrors: IntoIterator<Item: Error + Send + Sync>;
+        type PatchErrors: IntoIterator<Item: Into<Box<dyn Error + Send + Sync>>>;
         fn __optionize_stage(self, subject: &Subject) -> Result<Self::Staged, Self::PatchErrors>;
         fn __optionize_apply(staged: Self::Staged, subject: &mut Subject);
     }

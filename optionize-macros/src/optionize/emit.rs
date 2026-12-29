@@ -129,27 +129,18 @@ impl Mapping {
     }
 
     /// Returns bounds that require the trait `name` of every nested object, which is `TryPatch`
-    /// or `Upgrade`. `errors` is the name of the associated type for the errors of this trait.
-    fn fallible_bounds(&self, name: &str, errors: &str) -> impl Iterator<Item = WherePredicate> {
-        self.managed()
-            .filter_map(move |field| {
-                let Nest = self.ownership.apply_to_type(field.managed.nest()?);
-                span!(field.span);
-                let [Trait, Errors] = [name, errors]
-                    .map(|name| Ident::new(name, Span::mixed_site().located_at(field.span)));
-                let Trait = {
-                    let (krate, Type) = (&self.krate, &field.Type);
-                    field.traits.disambiguate(pq! { #krate::#Trait<#Type> })
-                };
-                Some([
-                    pq! { #Nest: #Trait },
-                    // The object stores each error of the nested object in a box, which
-                    // requires `'static`. The collection of the errors is not stored, so it may
-                    // borrow.
-                    pq! { <<#Nest as #Trait>::#Errors as ::core::iter::IntoIterator>::Item: 'static },
-                ])
-            })
-            .flatten()
+    /// or `Upgrade`.
+    fn nested_bounds(&self, name: &str) -> impl Iterator<Item = WherePredicate> {
+        self.managed().filter_map(move |field| {
+            let Nest = self.ownership.apply_to_type(field.managed.nest()?);
+            span!(field.span);
+            let Trait = {
+                let (krate, Type) = (&self.krate, &field.Type);
+                let Trait = Ident::new(name, Span::mixed_site().located_at(field.span));
+                field.traits.disambiguate(pq! { #krate::#Trait<#Type> })
+            };
+            Some(pq! { #Nest: #Trait })
+        })
     }
 
     /// Returns the bounds of the implementation of `TryPatch`.
@@ -157,8 +148,7 @@ impl Mapping {
         // Every nested object has to implement `TryPatch`, even if patching with it never
         // fails, since the macro cannot see whether that is the case. The implementation of
         // `Patch` adds its own bounds.
-        self.fallible_bounds("TryPatch", "PatchErrors")
-            .chain(self.upgrade_bounds())
+        self.nested_bounds("TryPatch").chain(self.upgrade_bounds())
     }
 
     /// Generates code that computes the values of all fields, and returns the errors of all of

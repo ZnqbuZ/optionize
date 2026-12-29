@@ -183,7 +183,7 @@ impl Mapping {
         self.implement(
             &self.params.source,
             q! { #krate::Upgrade<#Subject> for #Source },
-            self.fallible_bounds("Upgrade", "UpgradeErrors")
+            self.nested_bounds("Upgrade")
                 .chain(self.upgrade_bounds())
                 .chain(self.fields.iter().flat_map(|field| match &field.default {
                     Some(DefaultValue::Field(default)) => default.bounds.clone(),

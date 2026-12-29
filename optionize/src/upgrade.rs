@@ -1,3 +1,4 @@
+use alloc::boxed::Box;
 use core::error::Error;
 
 use crate::Same;
@@ -120,9 +121,12 @@ pub trait Upgrade<Subject>: Sized {
     /// The errors of [`validate`](Self::validate) and [`upgrade`](Self::upgrade). The macro
     /// uses [`ErrorCollection`](crate::ErrorCollection).
     ///
-    /// Each error must be `Send + Sync + 'static`, because the parent of a nested object stores
-    /// it as the source of its own error. The collection itself may borrow.
-    type UpgradeErrors: IntoIterator<Item: Error + Send + Sync + 'static>;
+    /// Each error must convert into a `Box<dyn Error + Send + Sync>`, because the parent of a
+    /// nested object stores it in such a box, as the source of its own error. Every type that
+    /// implements [`Error`] and is `Send + Sync + 'static` does that, and so do some types that
+    /// do not implement [`Error`], such as `anyhow::Error` and `String`. The collection itself
+    /// may borrow.
+    type UpgradeErrors: IntoIterator<Item: Into<Box<dyn Error + Send + Sync>>>;
 
     /// Checks that no required field is missing, neither here nor in a nested object. Returns
     /// an error for each field that is.
@@ -191,7 +195,6 @@ pub trait Downgrade<Object>: Sized {
 impl<Subject, Object> Upgrade<Option<Subject>> for Option<Object>
 where
     Object: Upgrade<Subject>,
-    <Object::UpgradeErrors as IntoIterator>::Item: 'static,
 {
     type UpgradeErrors = Object::UpgradeErrors;
 
@@ -209,7 +212,6 @@ where
 impl<'o, Subject, Object> Upgrade<Option<Subject>> for &'o Option<Object>
 where
     &'o Object: Upgrade<Subject>,
-    <<&'o Object as Upgrade<Subject>>::UpgradeErrors as IntoIterator>::Item: 'static,
 {
     type UpgradeErrors = <&'o Object as Upgrade<Subject>>::UpgradeErrors;
 
@@ -232,12 +234,13 @@ impl<Subject: Downgrade<Object>, Object> Downgrade<Option<Object>> for Option<Su
 /// The copies of [`Upgrade`] and [`Downgrade`] for bounds on nested structs. [`crate::field`]
 /// explains why copies are needed.
 pub mod nested {
+    use alloc::boxed::Box;
     use core::error::Error;
 
     /// Copy of [`Upgrade`](super::Upgrade).
     #[doc(hidden)]
     pub trait Upgrade<const INDEX: usize, Subject>: Sized {
-        type UpgradeErrors: IntoIterator<Item: Error + Send + Sync>;
+        type UpgradeErrors: IntoIterator<Item: Into<Box<dyn Error + Send + Sync>>>;
         fn __optionize_validate(&self) -> Result<(), Self::UpgradeErrors>;
         fn __optionize_upgrade(self) -> Result<Subject, Self::UpgradeErrors>;
     }

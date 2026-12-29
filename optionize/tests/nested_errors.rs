@@ -190,6 +190,111 @@ fn paths_lead_through_renamed_fields_to_the_cause() {
     assert_eq!(paths(failed), ["child.0.port_text", "child.1"]);
 }
 
+/// An object with errors that do not implement `Error`, but convert into a `Box<dyn Error>`.
+#[derive(Debug, PartialEq)]
+struct Digits(&'static str);
+
+impl Digits {
+    fn parse(self) -> Result<u32, Option<anyhow::Error>> {
+        self.0
+            .parse::<u32>()
+            .map_err(|error| Some(anyhow::Error::from(error).context("not a number")))
+    }
+}
+
+impl Downgrade<Digits> for u32 {
+    fn downgrade<_Object>(self) -> Digits {
+        Digits("")
+    }
+}
+
+impl Merge<u32> for Digits {
+    fn is_empty(&self) -> bool {
+        false
+    }
+
+    fn merge(&mut self, other: Self) {
+        *self = other;
+    }
+}
+
+impl TryPatch<u32> for Digits {
+    type Staged = u32;
+    type PatchErrors = Option<anyhow::Error>;
+
+    fn stage(self, _: &u32) -> Result<u32, Self::PatchErrors> {
+        self.parse()
+    }
+
+    fn apply(staged: u32, subject: &mut u32) {
+        *subject = staged;
+    }
+}
+
+impl Upgrade<u32> for Digits {
+    type UpgradeErrors = Option<anyhow::Error>;
+
+    fn validate<_Subject>(&self) -> Result<(), Self::UpgradeErrors> {
+        Ok(())
+    }
+
+    fn upgrade<_Subject>(self) -> Result<u32, Self::UpgradeErrors> {
+        self.parse()
+    }
+}
+
+#[test]
+fn nested_errors_need_not_implement_error() {
+    #[optionized]
+    #[derive(Debug, PartialEq)]
+    struct Counts {
+        #[optionize(nest = Digits)]
+        wrapped: u32,
+        #[optionize(flatten, nest = Digits)]
+        flattened: u32,
+        #[optionize(nest = Option::<Digits>)]
+        optional: Option<u32>,
+    }
+
+    let patch = |text| CountsOptional {
+        wrapped: Some(Digits(text)),
+        flattened: Digits(text),
+        optional: Some(Some(Digits(text))),
+    };
+    let counts = |value| Counts {
+        wrapped: value,
+        flattened: value,
+        optional: Some(value),
+    };
+    let mut subject = patch("1").upgrade().unwrap();
+    assert_eq!(subject, counts(1));
+    subject.try_load(patch("2")).unwrap();
+    assert_eq!(subject, counts(2));
+
+    for errors in [
+        patch("x").upgrade().unwrap_err(),
+        subject.try_load(patch("x")).unwrap_err(),
+    ] {
+        let fields = errors.iter().map(|error| error.path().to_string());
+        assert_eq!(
+            fields.collect::<Vec<_>>(),
+            ["wrapped", "flattened", "optional"]
+        );
+        // The box keeps the whole chain of sources.
+        for error in &errors {
+            let ErrorKind::Nested(source) = &error.kind else {
+                panic!("expected a nested error");
+            };
+            assert_eq!(source.to_string(), "not a number");
+            assert_eq!(
+                source.source().unwrap().to_string(),
+                "invalid digit found in string"
+            );
+        }
+    }
+    assert_eq!(subject, counts(2));
+}
+
 /// Fails to patch and to upgrade without reporting any error.
 struct Silent;
 
