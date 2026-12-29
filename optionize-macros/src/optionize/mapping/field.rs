@@ -8,7 +8,7 @@ use syn::{Error, Expr, Field, Index, Member, Result, Type};
 use super::{Ownership, Side, Sides, Traits};
 use crate::optionize::args::{FieldArgs, KeyedValue, TypeArg};
 use crate::optionize::common::{Bounded, Crate, ToStringExt, is_own};
-use crate::optionize::utils::{format, span};
+use crate::optionize::utils::{format, located_at, span};
 
 /// A field of the subject, with everything that is necessary to generate code for it.
 pub struct FieldIr {
@@ -250,17 +250,12 @@ impl FieldIr {
                     }),
                     upgrade: upgrade.unwrap_or_else(|| {
                         let mut from = if fallible {
-                            let krate = &traits.krate;
-                            let mut from = traits.bounded_function(
-                                &Type,
-                                pq! { ::core::convert::TryFrom<#Object> },
-                                "try_from",
-                            );
-                            // The error becomes the `Box<dyn Error>` that `ErrorKind::Convert`
-                            // stores. The error type need not implement `Error`, as long as it
-                            // converts into the box.
-                            from.bounds.push(pq! { <#Type as ::core::convert::TryFrom<#Object>>::Error: ::core::convert::Into<#krate::__private::alloc::boxed::Box<dyn ::core::error::Error + ::core::marker::Send + ::core::marker::Sync + 'static>> });
-                            from
+                            let krate = located_at(&traits.krate, span);
+                            let TryFrom = q! { #krate::__private::field::TryFrom<#index, #Object> };
+                            Bounded {
+                                bounds: vec![pq! { #Type: #TryFrom }],
+                                code: pq! { <#Type as #TryFrom>::__optionize_try_from },
+                            }
                         } else {
                             traits.bounded_function(
                                 &Type,

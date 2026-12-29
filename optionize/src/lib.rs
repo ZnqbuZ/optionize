@@ -1321,14 +1321,12 @@ pub use upgrade::{Downgrade, Upgrade};
 
 #[doc(hidden)]
 pub mod __private {
-    pub extern crate alloc;
-
     pub use optionize_macros::{Helper, Prepare, discard, expand};
 
     pub use crate::types::Optional;
 
     pub mod field {
-        pub use crate::field::PartialEq;
+        pub use crate::field::{PartialEq, TryFrom};
         pub use crate::retain::nested::Retain;
     }
 }

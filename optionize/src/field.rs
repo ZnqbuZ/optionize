@@ -20,6 +20,9 @@
 //! not exist, the compiler suggests traits that have a method with this name or a similar one,
 //! even hidden traits. The prefix keeps the copies out of these suggestions.
 
+use alloc::boxed::Box;
+use core::error::Error;
+
 /// Copy of [`core::cmp::PartialEq`]. `retain` uses it to compare the value in a patch with the
 /// value in the baseline.
 #[doc(hidden)]
@@ -32,6 +35,35 @@ impl<const INDEX: usize, Value: core::cmp::PartialEq> PartialEq<INDEX> for Value
     #[inline]
     fn __optionize_eq(&self, other: &Self) -> bool {
         self == other
+    }
+}
+
+/// Copy of [`core::convert::TryFrom`], for fields with `with(try_from)`.
+///
+/// It returns the error as the `Box<dyn Error>` that
+/// [`ErrorKind::Convert`](crate::ErrorKind::Convert) stores. So the error type of the original
+/// need not implement [`Error`], as long as it converts into the box, like `anyhow::Error`
+/// does.
+///
+/// The conversion into the box happens here and not in the generated code, because that would
+/// then need a bound on `<Field as TryFrom<Raw>>::Error`. The copy of
+/// [`Retain`](crate::retain::nested::Retain) explains the problem with bounds on associated
+/// types.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "the trait bound `{Self}: TryFrom<{Value}>` is not satisfied"
+)]
+pub trait TryFrom<const INDEX: usize, Value>: Sized {
+    fn __optionize_try_from(value: Value) -> Result<Self, Box<dyn Error + Send + Sync>>;
+}
+
+impl<const INDEX: usize, Value, Converted> TryFrom<INDEX, Value> for Converted
+where
+    Converted: core::convert::TryFrom<Value, Error: Into<Box<dyn Error + Send + Sync>>>,
+{
+    #[inline]
+    fn __optionize_try_from(value: Value) -> Result<Self, Box<dyn Error + Send + Sync>> {
+        Self::try_from(value).map_err(Into::into)
     }
 }
 

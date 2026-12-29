@@ -375,6 +375,43 @@ fn reverse_mode_converts_through_try_into() {
     assert_eq!(patch.port.as_deref(), Some("2"));
 }
 
+#[test]
+fn reverse_mode_converts_types_with_parameters() {
+    struct Raw<'v, Label>(Label, &'v str);
+
+    #[derive(Debug, PartialEq)]
+    struct Endpoint<Label>(Label, u16);
+
+    impl<Label> TryFrom<Raw<'_, Label>> for Endpoint<Label> {
+        type Error = ParseIntError;
+
+        fn try_from(Raw(label, port): Raw<'_, Label>) -> Result<Self, Self::Error> {
+            Ok(Self(label, port.parse()?))
+        }
+    }
+
+    struct Server<Label> {
+        endpoint: Endpoint<Label>,
+    }
+
+    #[optionized]
+    #[optionize(subject = "Server<Label>")]
+    struct ServerPatch<'v, Label> {
+        #[optionize(as = "Endpoint<Label>", with(try_into))]
+        endpoint: Option<Raw<'v, Label>>,
+    }
+
+    let patch = |port| ServerPatch {
+        endpoint: Some(Raw('a', port)),
+    };
+    let mut server = patch("1").upgrade().unwrap();
+    let errors = server.try_load(patch("http")).unwrap_err();
+    assert_eq!(converted(&errors), ["endpoint"]);
+    assert_eq!(server.endpoint, Endpoint('a', 1));
+    server.try_load(patch("2")).unwrap();
+    assert_eq!(server.endpoint, Endpoint('a', 2));
+}
+
 // A struct with a type parameter and a fallible field.
 #[optionized]
 struct Labelled<Label> {

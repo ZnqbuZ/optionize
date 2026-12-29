@@ -42,6 +42,18 @@ pub fn format<Parsed: Parse>(pattern: &LitStr, ident: &Ident) -> Result<Parsed> 
     .parse()
 }
 
+/// Moves `tokens` to the location of `span`, so that errors in them point there.
+pub fn located_at(tokens: impl ToTokens, span: Span) -> TokenStream {
+    tokens
+        .to_token_stream()
+        .into_iter()
+        .map(|mut token| {
+            token.set_span(token.span().located_at(span));
+            token
+        })
+        .collect()
+}
+
 /// Generates a call of `function`, which the user has written in an option, with `argument`.
 ///
 /// The generated code first assigns the function to a variable of the type `Signature`, a
