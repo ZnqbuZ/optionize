@@ -7,7 +7,7 @@ use syn::{Error, Expr, Field, Index, Lifetime, Member, Result, Type};
 
 use super::{Ownership, Side, Sides, Traits};
 use crate::optionize::args::{FieldArgs, KeyedValue, TypeArg};
-use crate::optionize::common::{Bounded, Crate, ToStringExt, is_own};
+use crate::optionize::common::{Bounded, Crate, ToStringExt, is_own, pqs};
 use crate::optionize::utils::{format, located_at, span};
 
 /// A field of the subject, with everything that is necessary to generate code for it.
@@ -186,7 +186,15 @@ impl FieldIr {
         };
         // `nest` and `as` are the type of the field in the other struct.
         let Nest = match args.nest {
-            Some(Nest) => Some(Type::Path(Nest.parse()?)),
+            Some(nest) => {
+                let (krate, span) = (&context.krate, nest.span());
+                Some(match nest.into_inner() {
+                    Override::Explicit(Nest) => Type::Path(Nest.parse()?),
+                    Override::Inherit => pqs! { span =>
+                        <#Declared as #krate::__private::Mapped>::Other
+                    },
+                })
+            }
             None => None,
         };
         let Converted = args.r#as.map(TypeArg::parse).transpose()?;

@@ -160,7 +160,8 @@ it has an upgrade default; an explicit clear is a supplied value.
 
 ### Patch nested structs
 
-Use `nest` to update selected fields inside an existing child struct:
+Use `nest` to update selected fields inside an existing child struct through its
+own patch:
 
 ```rust
 use optionize::{optionized, Downgrade, Load};
@@ -173,7 +174,7 @@ struct Database {
 
 #[optionized]
 struct Config {
-    #[optionize(nest = DatabaseOptional)]
+    #[optionize(nest)]
     database: Database,
 }
 

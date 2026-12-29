@@ -126,7 +126,7 @@ pub struct FieldArgs {
     #[darling(flatten)]
     pub general: GeneralArgs,
     pub flatten: Flag,
-    pub nest: Option<TypeArg<TypePath>>,
+    pub nest: Option<KeyedValue<Override<TypeArg<TypePath>>>>,
     #[darling(rename = "as")]
     pub r#as: Option<TypeArg<Type>>,
     pub with: Option<KeyedValue<WithArgs>>,

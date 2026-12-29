@@ -15,7 +15,7 @@ impl Side {
     }
 
     /// Creates a [`Sides`] from `own`, the value for this side, and `other`, the value for the
-    /// other side.
+    /// other side. This is the opposite of [`Sides::relative`].
     pub fn place<T>(self, own: T, other: T) -> Sides<T> {
         match self {
             Self::Subject => Sides {
@@ -35,4 +35,14 @@ impl Side {
 pub struct Sides<T> {
     pub subject: T,
     pub object: T,
+}
+
+impl<T> Sides<T> {
+    /// Returns the value for the side `own`, and then the value for the other side.
+    pub fn relative(self, own: Side) -> (T, T) {
+        match own {
+            Side::Subject => (self.subject, self.object),
+            Side::Object => (self.object, self.subject),
+        }
+    }
 }

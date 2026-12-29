@@ -46,6 +46,7 @@ CASES = {
     "downgrade_one_way": ("trait bound `u64: From<Duration>` was not satisfied", "downgrade"),
     "retain_incomparable": ("can't compare `Connection` with `Connection`", "current"),
     "retain_unrelated": ("`ConfigOptional` cannot be compared with `u16`", "port"),
+    "nest_unknown": ("`Child` does not declare a mapping", "[optionize(nest)]"),
     "skip_without_default": ("the trait bound `Connection: Default` is not satisfied", "[optionize(skip)]"),
 }
 

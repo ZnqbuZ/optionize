@@ -37,6 +37,8 @@ pub struct Mapping {
     pub span: Span,
     pub types: Types,
     pub params: Params,
+    /// Whether the annotated struct is the subject or the object.
+    pub side: Side,
     pub ownership: Ownership,
     pub fields: Vec<FieldIr>,
     pub hidden: Hidden,
@@ -334,6 +336,7 @@ impl Mapping {
         errors.finish_with(Self {
             krate: krate.clone(),
             span,
+            side,
             declarations: {
                 let derive = q! { #[derive(#krate::__private::Helper)] };
                 match side {

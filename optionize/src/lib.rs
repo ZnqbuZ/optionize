@@ -184,7 +184,7 @@
 //! struct Endpoint { port: u16 }
 //! #[optionized]
 //! struct Config {
-//!     #[optionize(nest = EndpointOptional, default = Endpoint { port: 8080 })]
+//!     #[optionize(nest, default = Endpoint { port: 8080 })]
 //!     endpoint: Endpoint,
 //! }
 //! assert_eq!(ConfigOptional { endpoint: None }.upgrade().unwrap().endpoint.port, 8080);
@@ -505,12 +505,16 @@
 //!
 //! ## Nested patches
 //!
-//! `nest = ChildOptional` delegates operations to the nested object's traits;
-//! patching stages the child through [`TryPatch`].
-//! Strings such as `nest = "ChildOptional"` are also accepted. Without `nest`, a
-//! supplied child replaces the whole child. With `nest`, merging and patching
-//! preserve omitted child fields. `flatten` and `nest` can be combined: the child
-//! patch is always present, but it still applies its own partial-update rules.
+//! `nest` delegates operations to the nested object's traits; patching stages the
+//! child through [`TryPatch`]. Without `nest`, a supplied child replaces the whole
+//! child. With `nest`, merging and patching preserve omitted child fields. `flatten`
+//! and `nest` can be combined: the child patch is always present, but it still
+//! applies its own partial-update rules.
+//!
+//! The nested object is the one that the child declares with its own `#[optionized]`,
+//! whatever its name is and wherever it is. Name any other object with
+//! `nest = EndpointPatch` or `nest = "EndpointPatch"`, such as the hand-written object of
+//! a child that declares none.
 //!
 //! ```rust
 //! use optionize::{optionized, Load, Downgrade, Merge, Retain};
@@ -519,9 +523,9 @@
 //! struct Endpoint { host: String, port: u16 }
 //! #[optionized]
 //! struct Config {
-//!     #[optionize(nest = EndpointOptional)]
+//!     #[optionize(nest)]
 //!     primary: Endpoint,
-//!     #[optionize(flatten, nest = "EndpointOptional")]
+//!     #[optionize(flatten, nest)]
 //!     fallback: Endpoint,
 //! }
 //!
@@ -750,7 +754,7 @@
 //! }
 //! #[optionized]
 //! struct Parent {
-//!     #[optionize(nest = ChildOptional)]
+//!     #[optionize(nest)]
 //!     child: Child,
 //! }
 //! let mut parent = Parent { child: Child { small: 1 } };
@@ -767,7 +771,7 @@
 //! #[optionized]
 //! struct Parent {
 //!     label: String,
-//!     #[optionize(nest = ChildOptional)]
+//!     #[optionize(nest)]
 //!     child: Child,
 //! }
 //!
@@ -826,7 +830,7 @@
 //! annotation, but its fields have to be visible to the object. Declare ordinary object
 //! fields as `Option<Value>` yourself; type aliases for `Option` also work.
 //! Flattened fields retain their declared types. In this direction, a field's `name`
-//! selects the **subject** field, and `nest` names the nested **subject** type.
+//! selects the **subject** field, and `nest` stands for the nested **subject** type.
 //!
 //! ```rust
 //! use optionize::{optionized, Load, Downgrade, Upgrade, Retain};
@@ -845,7 +849,7 @@
 //!     #[optionize(name = "enabled")]
 //!     active: Option<bool>,
 //!     data: Option<Value>,
-//!     #[optionize(nest = model::Endpoint)]
+//!     #[optionize(nest)]
 //!     endpoint: Option<EndpointPatch>,
 //! }
 //!
@@ -918,7 +922,7 @@
 //!   borrow from the object. A conversion without a function is cloned first and then
 //!   converted with `From<Raw>` or `TryFrom<Raw>`, which requires `Raw: Clone`.
 //! - A nested object is reached through its own borrowed implementation, so it must
-//!   be a borrowed object too: `nest = ChildRaw` requires `&ChildRaw: Upgrade<Child>`,
+//!   be a borrowed object too: a nested `ChildRaw` requires `&ChildRaw: Upgrade<Child>`,
 //!   `TryPatch<Child>`, and, for the parent's `Patch`, `Patch<Child>`.
 //! - `default(function)` keeps the signature `fn(&Object) -> Value`, taking the owned
 //!   struct, not a reference to the reference.
@@ -1129,7 +1133,7 @@
 //! struct Child { connection: Connection }
 //! #[optionized]
 //! struct Parent {
-//!     #[optionize(nest = ChildOptional)]
+//!     #[optionize(nest)]
 //!     child: Child,
 //! }
 //! let mut patch = ParentOptional { child: None };
@@ -1155,7 +1159,7 @@
 //!     #[optionize(name = "label")]
 //!     name: String,
 //!     note: Option<String>,
-//!     #[optionize(nest = EndpointOptional)]
+//!     #[optionize(nest)]
 //!     endpoint: Endpoint,
 //! }
 //!
@@ -1275,7 +1279,7 @@ extern crate self as optionize;
 ///
 /// ## Field-level attributes
 ///
-/// `#[optionize(name = "...", attrs(...), flatten, skip, default = value, nest = "...", as = "...", with(...))]`
+/// `#[optionize(name = "...", attrs(...), flatten, skip, default = value, nest, as = "...", with(...))]`
 ///
 /// - `name`: Renames a named field in the generated struct. Use `{}` as a placeholder for its original name.
 ///   Tuple fields cannot be renamed.
@@ -1299,11 +1303,13 @@ extern crate self as optionize;
 ///   any fields are moved, and functions see the original object. Explicit clears never trigger defaults.
 ///   Defaults do not affect patching, merging, or retaining. They cannot be combined with
 ///   `flatten`, nor with `partial` on the struct.
-/// - `nest = Type` or `nest = "Type"`: Delegates this field to a nested object that implements
+/// - `nest`, `nest = Type`, or `nest = "Type"`: Delegates this field to a nested object that implements
 ///   `Merge` and `TryPatch` (and `Upgrade` when upgrading is enabled); the parent implements
-///   `Patch` only when the nested object does, and `Downgrade` only when the nested subject does. With `subject = ...`, the
-///   declared field already supplies the object type, so `nest` names the nested subject.
-///   The type needs its generic arguments, and strings do not substitute `{}`.
+///   `Patch` only when the nested object does, and `Downgrade` only when the nested subject does. Without a type, the nested object is
+///   the one that the field's type declares with `#[optionized]`. With `subject = ...`, the
+///   declared field already supplies the object type, so `nest` stands for the nested subject:
+///   the one that the object declares, or the type written here.
+///   A written type needs its generic arguments, and strings do not substitute `{}`.
 /// - `as = Type` or `as = "Type"`: Maps this field to a different type in the generated object,
 ///   such as a tuple or an array; quote types that are not expressions, such as `"&'static str"`.
 ///   The two types must convert into each other with `From`, unless `with` supplies functions:
@@ -1355,7 +1361,7 @@ pub use upgrade::{Downgrade, Upgrade};
 pub mod __private {
     pub use optionize_macros::{Helper, Prepare, discard, expand};
 
-    pub use crate::types::Optional;
+    pub use crate::types::{Mapped, Optional};
 
     pub mod field {
         pub use crate::field::{PartialEq, TryFrom};

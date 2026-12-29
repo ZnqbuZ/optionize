@@ -9,7 +9,7 @@ pub struct Child {
 
 #[optionized(crate = patches)]
 pub struct Config {
-    #[optionize(nest = ChildOptional)]
+    #[optionize(nest)]
     pub child: Child,
 }
 
