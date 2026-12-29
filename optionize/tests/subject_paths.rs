@@ -8,7 +8,7 @@ use optionize_test_models as models;
 struct PartialSubjectPatch {
     enabled: Option<bool>,
     count: Option<u32>,
-    #[optionize(skip, default = "|_| String::from(\"default\")")]
+    #[optionize(skip, default = |_| String::from("default"))]
     label: String,
     #[optionize(skip)]
     optional: Option<u32>,

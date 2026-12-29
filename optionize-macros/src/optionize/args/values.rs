@@ -2,11 +2,11 @@ use darling::FromMeta;
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::ToTokens;
 use std::ops::Deref;
-use syn::parse::{Parse, ParseStream, Parser};
+use syn::parse::Parse;
 use syn::spanned::Spanned;
-use syn::{Error, Expr, ExprClosure, ExprLit, Lit, LitStr, Meta, Result, Token};
+use syn::{Expr, ExprLit, Lit, LitStr, Meta, Result};
 
-use crate::optionize::common::{Bounded, reread};
+use crate::optionize::common::reread;
 use crate::optionize::utils::format;
 
 /// The value of an option, with the span of its key. The key is `default` in `default = ...`,
@@ -103,41 +103,5 @@ impl<Parsed: Parse> TypeArg<Parsed> {
             Self::Pattern(pattern) => pattern.parse(),
             Self::Direct(Type) => Ok(Type),
         }
-    }
-}
-
-/// A function as the value of an option, which is a path or a closure with one parameter. It
-/// can also be written as a string.
-impl FromMeta for Bounded<Expr> {
-    fn from_expr(expr: &Expr) -> darling::Result<Self> {
-        let function = |input: ParseStream<'_>| {
-            if !input.peek(Token![|]) {
-                return input.parse().map(Expr::Path);
-            }
-            let closure = input.parse::<ExprClosure>()?;
-            if closure.inputs.len() != 1 {
-                return Err(Error::new(
-                    // `|| 1` has no parameters that the error could point to.
-                    if closure.inputs.is_empty() {
-                        closure.span()
-                    } else {
-                        closure.inputs.span()
-                    },
-                    "closure must take exactly one parameter",
-                ));
-            }
-            Ok(Expr::Closure(closure))
-        };
-        Ok(Self {
-            bounds: Vec::new(),
-            code: match expr {
-                Expr::Lit(ExprLit {
-                    lit: Lit::Str(string),
-                    ..
-                }) => string.parse_with(function)?,
-                Expr::Group(group) => return Self::from_expr(&group.expr),
-                _ => function.parse2(expr.to_token_stream())?,
-            },
-        })
     }
 }

@@ -128,6 +128,15 @@ pub struct Bounded<Code> {
     pub code: Code,
 }
 
+impl<Code: From<Expr>> FromMeta for Bounded<Code> {
+    fn from_expr(expr: &Expr) -> darling::Result<Self> {
+        Ok(Self {
+            bounds: Vec::new(),
+            code: expr.clone().into(),
+        })
+    }
+}
+
 /// Parses the arguments of an attribute macro.
 ///
 /// If an argument is invalid, its error is added to `errors`, and the other arguments still

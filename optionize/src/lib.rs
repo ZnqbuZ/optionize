@@ -108,10 +108,10 @@
 //! ## Upgrade defaults
 //!
 //! `default` uses the subject field's `Default::default()` when its update is
-//! absent. `default = callback` instead accepts a function path or a non-capturing
-//! closure with one parameter, with signature `fn(&Object) -> FieldType`; any other
-//! expression is rejected where it starts. The parameter is the actual object,
-//! including when `object = ...` or `subject = ...` selects an existing type.
+//! absent. `default = callback` instead calls the callback with the object. This can be
+//! any expression that coerces to `fn(&Object) -> FieldType`, such as a path or a
+//! non-capturing closure. The parameter is the actual object, including when
+//! `object = ...` or `subject = ...` selects an existing type.
 //!
 //! ```rust
 //! use optionize::{optionized, Upgrade};
@@ -552,11 +552,10 @@
 //! `with(from = ..., into = ...)` takes these functions relative to the annotated
 //! field: `from` converts the `as` type into the field's type, and `into` converts the
 //! field's type into the `as` type, like `From` and `Into` on the field's type. Each is
-//! a function path or a non-capturing closure with one parameter, so mapping a foreign
-//! type to another foreign type needs no wrapper; an omitted direction still uses
-//! `From`. Any other expression, such as a call or a `move` closure, is rejected where
-//! it starts. Under `subject = ...`, the annotated field belongs to the object, so
-//! `from` serves downgrading and `into` serves patching and upgrading.
+//! any expression that coerces to such a `fn`, so mapping a foreign type to another
+//! foreign type needs no wrapper; an omitted direction still uses `From`. Under
+//! `subject = ...`, the annotated field belongs to the object, so `from` serves
+//! downgrading and `into` serves patching and upgrading.
 //!
 //! The object's type may be any type, such as a tuple or an array. Attribute values
 //! are parsed as expressions, so generic arguments use `::<...>`, and a type that is
@@ -1218,8 +1217,8 @@ extern crate self as optionize;
 ///     `default`, or else `Default::default()`.
 /// - `default`: Fills a missing field during upgrading with its subject type's `Default::default()`,
 ///   taking precedence over the struct's `default`.
-///   `default = callback` accepts a function path or a non-capturing closure with one parameter,
-///   of type `fn(&Object) -> FieldType`.
+///   `default = callback` calls any expression that coerces to `fn(&Object) -> FieldType`
+///   instead, such as a path or a non-capturing closure.
 ///   Skipped fields always use the initializer. Callbacks run after initial validation, before any
 ///   fields are moved, and see the original object. Explicit clears never trigger defaults.
 ///   Defaults do not affect patching, merging, or retaining. They cannot be combined with
@@ -1238,8 +1237,8 @@ extern crate self as optionize;
 ///   substitute `{}`.
 /// - `with(from = function, into = function)`: Converts an `as` field with these functions
 ///   instead of `From`. Relative to this field, `from` converts the `as` type into the field's
-///   type and `into` converts the field's type into the `as` type. Each is a function path or a
-///   non-capturing closure with one parameter, and an omitted direction still uses `From`.
+///   type and `into` converts the field's type into the `as` type. Each is any expression that
+///   coerces to such a `fn`, and an omitted direction still uses `From`.
 ///   Requires `as`.
 /// - `with(try_from = function)` or `with(try_from)`: Like `from`, but the function returns a
 ///   `Result` and failures become `Error::Convert`; the bare form uses `TryFrom`. The object

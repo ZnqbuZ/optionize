@@ -29,7 +29,7 @@ CASES = {
     "arguments_unknown": ("Unknown field: `unknown`", "unknown"),
     "option_unknown": ("Unknown field: `unknown`", "unknown"),
     "with_missing_as": ("`with` requires `as`", "with"),
-    "with_closure_arity": ("closure must take exactly one parameter", "seconds"),
+    "with_closure_arity": ("closure is expected to take 1 argument, but it takes 2 arguments", "|seconds, extra|"),
     "marked_list": ("`marked` cannot be used when `object` is specified", "marked"),
     "default_callback_flatten": ("`default` cannot be used with `flatten`", "default"),
     "subject_qualified": ("`subject` cannot be a qualified path", "Config"),
@@ -83,12 +83,14 @@ def main():
             for error in errors:
                 texts = [error["message"], *(child["message"] for child in error["children"])]
                 assert any(message in text for text in texts), result.stderr
-            spans = [span for span in errors[0]["spans"] if span["is_primary"]]
-            assert len(spans) == 1, result.stderr
-            span = spans[0]
-            assert Path(span["file_name"]).resolve() == source, result.stderr
-            text = source.read_bytes()[span["byte_start"]:span["byte_end"]].decode()
-            assert text == highlighted, result.stderr
+            # One place, which may have several labels.
+            [(file, start, end)] = {
+                (span["file_name"], span["byte_start"], span["byte_end"])
+                for span in errors[0]["spans"]
+                if span["is_primary"]
+            }
+            assert Path(file).resolve() == source, result.stderr
+            assert source.read_bytes()[start:end].decode() == highlighted, result.stderr
             print(f"{name}: message and source range match")
 
 
