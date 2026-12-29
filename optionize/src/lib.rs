@@ -1074,10 +1074,10 @@
 //!
 //! With `subject`, a `skip` field declares an unmanaged subject field using its
 //! subject type; the macro removes it from the local object. The same `partial`
-//! and upgrade-default rules apply. `subject` cannot be combined with `object`,
-//! struct-level `name`, or struct-level `attrs`. The implementations are the same: the
-//! object gets [`Merge`], [`TryPatch`], [`Patch`], [`Upgrade`], and [`Retain`], and the
-//! subject gets [`TryLoad`], [`Load`], [`Downgrade`], and [`Baseline`].
+//! and upgrade-default rules apply. `subject` cannot be combined with `object` or
+//! struct-level `name`. The implementations are the same: the object gets [`Merge`],
+//! [`TryPatch`], [`Patch`], [`Upgrade`], and [`Retain`], and the subject gets [`TryLoad`],
+//! [`Load`], [`Downgrade`], and [`Baseline`].
 //!
 //! ## Borrowed objects
 //!

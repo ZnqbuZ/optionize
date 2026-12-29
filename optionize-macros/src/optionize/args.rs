@@ -71,30 +71,22 @@ impl StructArgs {
             );
         }
 
-        if self.object.is_some() || self.subject.is_some() {
-            if let Some(name) = &self.general.name {
-                errors.push(
-                    darling::Error::custom(
-                        "`name` cannot be used when `object` or `subject` is specified",
-                    )
-                    .with_span(name),
-                );
-            }
-
-            if let Some(span) = self.general.attrs.span() {
-                errors.push(
-                    darling::Error::custom(
-                        "`attrs` cannot be used when `object` or `subject` is specified",
-                    )
-                    .with_span(&span),
-                );
-            }
+        if (self.object.is_some() || self.subject.is_some())
+            && let Some(name) = &self.general.name
+        {
+            errors.push(
+                darling::Error::custom(
+                    "`name` cannot be used when `object` or `subject` is specified",
+                )
+                .with_span(name),
+            );
         }
 
         if self.object.is_some() {
-            // Both options change the declaration of the object, but with `object = ...`, the
+            // These options change the declaration of the object, but with `object = ...`, the
             // user has already declared it.
             for (name, span) in [
+                ("attrs", self.general.attrs.span()),
                 ("marked", self.marked.as_ref().map(KeyedValue::span)),
                 ("wrapped", self.wrapped.as_ref().map(KeyedValue::span)),
             ] {

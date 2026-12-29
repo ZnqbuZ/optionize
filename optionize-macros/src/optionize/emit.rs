@@ -51,20 +51,23 @@ impl Mapping {
                 let Types {
                     Subject, Object, ..
                 } = &self.types;
-                let impls = self.nestable.iter().map(|side| {
-                    let (header, body) = side.pick(
-                        (
-                            q! { #krate::__private::Subject for #Subject },
-                            q! { type Object = #Object; },
-                        ),
-                        (
-                            q! { #krate::__private::Object for #Object },
-                            q! { type Subject = #Subject; },
-                        ),
-                    );
-                    self.implement(&self.params.base, header, [], body)
+                let subject = self.nestable.subject.then(|| {
+                    (
+                        q! { #krate::__private::Subject for #Subject },
+                        q! { type Object = #Object; },
+                    )
                 });
-                impls.collect()
+                let object = self.nestable.object.then(|| {
+                    (
+                        q! { #krate::__private::Object for #Object },
+                        q! { type Subject = #Subject; },
+                    )
+                });
+                subject
+                    .into_iter()
+                    .chain(object)
+                    .map(|(header, body)| self.implement(&self.params.base, header, [], body))
+                    .collect()
             },
             self.merge(),
             self.try_patch(),

@@ -305,8 +305,8 @@ fn a_struct_can_be_a_subject_and_an_object() {
     );
 }
 
-/// The generated object is also the object of a second subject. `nest` then finds the one that
-/// is written on the object.
+/// `attrs` adds a second `#[optionized]` to an object, which gives it a second subject. `nest`
+/// finds the subject of the last `#[optionized]`.
 #[test]
 fn an_object_can_have_two_subjects() {
     #[derive(Debug, PartialEq)]
@@ -319,14 +319,24 @@ fn an_object_can_have_two_subjects() {
     struct First {
         port: u16,
     }
-    let patch = || FirstOptional { port: Some(1) };
-    assert_eq!(patch().upgrade::<First>().unwrap(), First { port: 1 });
-    assert_eq!(patch().upgrade::<Second>().unwrap(), Second { port: 1 });
+    // The same for an object that is not generated.
+    #[optionized]
+    #[optionize(subject = First, attrs(.., optionized, optionize(subject = Second)))]
+    struct Patch {
+        port: Option<u16>,
+    }
+    let generated = || FirstOptional { port: Some(1) };
+    assert_eq!(generated().upgrade::<First>().unwrap(), First { port: 1 });
+    assert_eq!(generated().upgrade::<Second>().unwrap(), Second { port: 1 });
+    let declared = || Patch { port: Some(2) };
+    assert_eq!(declared().upgrade::<First>().unwrap(), First { port: 2 });
+    assert_eq!(declared().upgrade::<Second>().unwrap(), Second { port: 2 });
 
     #[derive(Debug, PartialEq)]
     struct Parent {
         first: First,
-        second: Second,
+        generated: Second,
+        declared: Second,
     }
     #[optionized]
     #[optionize(subject = Parent)]
@@ -334,17 +344,21 @@ fn an_object_can_have_two_subjects() {
         #[optionize(nest = First)]
         first: Option<FirstOptional>,
         #[optionize(nest)]
-        second: Option<FirstOptional>,
+        generated: Option<FirstOptional>,
+        #[optionize(nest)]
+        declared: Option<Patch>,
     }
     let parent = ParentPatch {
-        first: Some(patch()),
-        second: Some(patch()),
+        first: Some(generated()),
+        generated: Some(generated()),
+        declared: Some(declared()),
     };
     assert_eq!(
         parent.upgrade().unwrap(),
         Parent {
             first: First { port: 1 },
-            second: Second { port: 1 },
+            generated: Second { port: 1 },
+            declared: Second { port: 2 },
         }
     );
 }

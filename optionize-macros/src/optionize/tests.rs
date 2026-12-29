@@ -63,11 +63,7 @@ fn attributes_reject_conflicting_mapping_options() {
         ),
         (
             quote!(object = Patch, attrs()),
-            "`attrs` cannot be used when `object` or `subject` is specified",
-        ),
-        (
-            quote!(subject = Config, attrs()),
-            "`attrs` cannot be used when `object` or `subject` is specified",
+            "`attrs` cannot be used when `object` is specified",
         ),
         (
             quote!(object = Patch, marked),
@@ -656,15 +652,22 @@ fn expectations_only_change_if_the_object_is_a_copy() {
 }
 
 #[test]
-fn wrapped_attributes_apply_to_declared_objects() {
+fn attributes_apply_to_declared_objects() {
     let object = object(quote! {
-        #[optionize(subject = model::Config, wrapped(attrs(.., new)))]
+        #[optionize(subject = model::Config, attrs(.., -old, new), wrapped(attrs(.., new)))]
+        #[old]
+        #[derive(Debug)]
         struct Patch {
             wrapped: Option<u32>,
             #[optionize(flatten)]
             flattened: u32,
         }
     });
+    let attrs = &object.attrs;
+    assert_eq!(
+        compact(quote!(#(#attrs)*)),
+        compact(quote!(#[derive(Debug)] #[new]))
+    );
     assert_eq!(
         field_attributes(&object),
         [compact(quote!(#[new])), String::new()]

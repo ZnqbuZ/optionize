@@ -39,9 +39,9 @@ pub struct Mapping {
     pub params: Params,
     /// Whether the annotated struct is the subject or the object.
     pub side: Side,
-    /// The structs that a parent can nest with `nest` alone, without the type on the other side.
-    /// These are the annotated struct, and the object if the macro generates it.
-    pub nestable: Vec<Side>,
+    /// Whether a parent can nest the struct with `nest` alone, without the type on the other
+    /// side. This is the case if the macro declares the struct.
+    pub nestable: Sides<bool>,
     pub ownership: Ownership,
     pub fields: Vec<FieldIr>,
     pub hidden: Hidden,
@@ -147,6 +147,11 @@ impl Mapping {
         // changed below. If the user has declared the object elsewhere, it is not part of the
         // output.
         let mut item = input.clone();
+        inherit(
+            &mut item.attrs,
+            [&args.general.attrs],
+            side == Side::Subject,
+        );
         let has_object = args.object.is_some();
         let generated = side == Side::Subject && !has_object;
         let (Object, borrow) = match side {
@@ -176,7 +181,6 @@ impl Mapping {
                 };
                 (
                     if generated {
-                        inherit(&mut item.attrs, [&args.general.attrs], true);
                         item.ident = parse2(Object)?;
                         let ident = &item.ident;
                         let (_, type_generics, _) = item.generics.split_for_impl();
@@ -356,25 +360,24 @@ impl Mapping {
             krate: krate.clone(),
             span,
             side,
-            nestable: {
-                // The generated object can have an `#[optionized]` of its own, which the user
-                // adds with `attrs(...)`. If that one has a `subject = Other`, the object belongs
-                // to two subjects, but it can only tell a parent one of them. This is `Other`,
-                // because it is the one that is written on the object.
-                let object = generated
+            nestable: Sides {
+                subject: side == Side::Subject,
+                // The object can get another `#[optionized]` through `attrs(...)`. If that one
+                // has a `subject = Other`, the object belongs to two subjects, but it can only
+                // tell a parent one of them. This is `Other` then, because the other
+                // `#[optionized]` does not know about this mapping, and implements the trait in
+                // any case.
+                object: !has_object
                     && !StructArgs::from_attributes(&item.attrs)
-                        .is_ok_and(|args| args.subject.is_some());
-                iter::once(side)
-                    .chain(object.then_some(Side::Object))
-                    .collect()
+                        .is_ok_and(|args| args.subject.is_some()),
             },
             declarations: {
-                let derive = q! { #[derive(#krate::__private::Helper)] };
-                match side {
-                    Side::Object => q! { #derive #item },
-                    Side::Subject if generated => q! { #derive #declared #item },
-                    Side::Subject => q! { #derive #declared },
-                }
+                // The subject keeps its attributes `#[optionize(...)]`, which `Helper` declares.
+                // The object has none.
+                let subject = (side == Side::Subject)
+                    .then(|| q! { #[derive(#krate::__private::Helper)] #declared });
+                let object = (!has_object).then_some(&item);
+                q! { #subject #object }
             },
             // The generated code accesses every field. If one is deprecated, it needs
             // `allow(deprecated)`. But that is an error in a crate with `forbid(deprecated)`,
