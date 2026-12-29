@@ -6,6 +6,6 @@ pub struct Patch {
 
 #[optionized(crate = patches)]
 #[optionize(object = Patch, partial(marked(name = data)))]
-struct Config {
+pub struct Config {
     value: u32,
 }

@@ -6,9 +6,11 @@
 //! [`Crate`].
 
 use darling::FromMeta;
+use darling::ast::NestedMeta;
 use proc_macro_crate::{FoundCrate, crate_name};
 use proc_macro2::TokenStream;
 use quote::{ToTokens, format_ident};
+use std::slice;
 use syn::ext::IdentExt;
 use syn::parse::Parse;
 use syn::{Attribute, Error, Expr, Member, Path, Result, WherePredicate, parse_quote, parse2};
@@ -124,6 +126,21 @@ pub fn reread<Parsed: Parse>(expr: &Expr) -> darling::Result<Parsed> {
 pub struct Bounded<Code> {
     pub bounds: Vec<WherePredicate>,
     pub code: Code,
+}
+
+/// Parses the arguments of an attribute macro.
+///
+/// If an argument is invalid, its error is added to `errors`, and the other arguments still
+/// apply. If they were ignored as well, the generated code would not be what the user expects,
+/// and cause more errors that have nothing to do with the actual mistake.
+pub fn read<Args: FromMeta + Default>(args: TokenStream, errors: &mut Errors) -> Args {
+    let mut metas = errors
+        .handle(NestedMeta::parse_meta_list(args))
+        .unwrap_or_default();
+    errors.handle(Args::from_list(&metas)).unwrap_or_else(|| {
+        metas.retain(|meta| Args::from_list(slice::from_ref(meta)).is_ok());
+        Args::from_list(&metas).unwrap_or_default()
+    })
 }
 
 /// Whether `attr` is the attribute that configures the macros of this crate.

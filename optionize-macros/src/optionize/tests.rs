@@ -557,30 +557,27 @@ fn attributes_reject_unknown_options_and_literal_attribute_entries() {
 }
 
 #[test]
-fn invalid_arguments_leave_the_struct_without_helper_attributes() {
-    let output = proc(
-        quote!(unknown),
-        quote! {
-            #[optionize(name = "{}Patch")]
-            #[derive(Debug)]
-            struct Config {
-                #[optionize(flatten)]
-                #[doc = "kept"]
-                value: u32,
-            }
-        },
-    );
-    let output = compact(output);
-    let error = output
-        .strip_prefix(&compact(quote! {
-            #[derive(Debug)]
-            struct Config {
-                #[doc = "kept"]
-                value: u32,
-            }
-        }))
-        .expect(&output);
-    assert!(error.contains("Unknownfield:`unknown`"), "{error}");
+fn an_invalid_argument_leaves_the_others_and_the_struct_alone() {
+    let expand = |args| {
+        compact(proc(
+            args,
+            quote! {
+                struct Config {
+                    #[optionize(flatten)]
+                    value: u32,
+                }
+            },
+        ))
+    };
+    let expected = expand(quote!(crate = patches));
+    for args in [
+        quote!(crate = patches, unknown),
+        quote!(unknown = 1, crate = patches),
+    ] {
+        let output = expand(args);
+        let error = output.strip_prefix(&expected).expect(&output);
+        assert!(error.contains("Unknownfield:`unknown`"), "{error}");
+    }
 }
 
 #[test]
