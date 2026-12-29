@@ -1211,9 +1211,9 @@ extern crate self as optionize;
 ///   subject, which may come from another crate. Declare ordinary object fields
 ///   as `Option<Value>` (aliases also work). Accepts the same string-template and
 ///   unquoted-path syntax as `object`.
-///   A qualified path such as `<T as Trait>::Assoc` is rejected: name the struct or a
-///   type alias for it. This cannot be combined with `object`, struct-level `name`, or
-///   struct-level `attrs`.
+///   A qualified path such as `<Family as Model>::Config` works in both if it has no generic
+///   parameter: otherwise, `rustc` cannot tell that the implementations do not overlap.
+///   This cannot be combined with `object`, struct-level `name`, or struct-level `attrs`.
 /// - `attrs`: By default, the generated struct inherits all attributes from the original struct (except `#[optionize(...)]`).
 ///   With ordinary attributes only, `attrs(...)` replaces those attributes;
 ///   for example, `attrs(derive(Debug))` makes the generated struct only derive `Debug`.

@@ -17,7 +17,7 @@ use syn::spanned::Spanned;
 use syn::token::{Brace, Paren};
 use syn::{
     Data, DeriveInput, Error, Expr, Fields, FieldsNamed, FieldsUnnamed, Generics, Index, Lifetime,
-    PathArguments, Result, Type, TypePath, parse2,
+    Result, Type, TypePath, parse2,
 };
 
 use super::args::{FieldArgs, KeyedValue, MarkedArgs, StructArgs, TypeArg};
@@ -56,8 +56,6 @@ pub struct Mapping {
 
 pub struct Types {
     pub Subject: TokenStream,
-    /// The path of the subject in a struct literal, as in `Config { port }`.
-    pub constructor: TokenStream,
     pub Object: TokenStream,
     /// The type from which patching and upgrading take the values: the object, or a reference
     /// to it if it is borrowed. `TryPatch`, `Patch`, and `Upgrade` are implemented for it.
@@ -128,30 +126,9 @@ impl Mapping {
             let (_, type_generics, _) = input.generics.split_for_impl();
             q! { #ident #type_generics }
         };
-        let (Subject, constructor) = match args.subject {
-            Some(Subject) => {
-                let mut Subject = Subject.format(ident)?;
-                // Upgrading creates the subject with a struct literal. The compiler does not
-                // accept a qualified path there (E0658), but it does accept a type alias.
-                if Subject.qself.is_some() {
-                    return Err(Error::new(
-                        Subject
-                            .path
-                            .segments
-                            .last()
-                            .map_or_else(|| Subject.span(), |segment| segment.ident.span()),
-                        "`subject` cannot be a qualified path; name the struct or a type alias for it",
-                    ));
-                }
-                let Type = Subject.to_token_stream();
-                for segment in &mut Subject.path.segments {
-                    if let PathArguments::AngleBracketed(arguments) = &mut segment.arguments {
-                        arguments.colon2_token.get_or_insert_with(Default::default);
-                    }
-                }
-                (Type, Subject.into_token_stream())
-            }
-            None => (Own.clone(), q! { #ident }),
+        let Subject = match args.subject {
+            Some(Subject) => Subject.format(ident)?.into_token_stream(),
+            None => Own.clone(),
         };
 
         // The declaration of the object. It starts as a copy of the annotated struct and is
@@ -381,7 +358,6 @@ impl Mapping {
             types: Types {
                 Source: ownership.apply_to_type(&Object),
                 Subject,
-                constructor,
                 Object,
             },
             params: {

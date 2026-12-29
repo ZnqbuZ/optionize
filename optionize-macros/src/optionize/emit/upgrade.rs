@@ -66,6 +66,7 @@ impl Mapping {
         // The code of `upgrade` for the option `default` of the struct. If a field is missing
         // that has no default of its own, it calls the function once, and takes the values of
         // all such fields from the subject that the function returns.
+        let _Subject = &self.hidden._Subject;
         let fallback = self.default.as_ref().map(|default| {
             let (span, function) = (default.span(), &default.code);
             span!(span);
@@ -101,10 +102,9 @@ impl Mapping {
             let members = fields.iter().map(|field| &field.member.subject);
             let locals = fields.iter().map(|field| &field.local).collect::<Vec<_>>();
             let nones = fields.iter().map(|_| q! { Option::None });
-            let constructor = &self.types.constructor;
             q! {
                 let (#(#locals,)*) = if #missing {
-                    let #constructor { #(#members: #locals,)* .. } = #value;
+                    let #_Subject::Type { #(#members: #locals,)* .. } = #value;
                     (#(Option::Some(#locals),)*)
                 } else {
                     (#(#nones,)*)
@@ -173,10 +173,7 @@ impl Mapping {
 
         span!(self.span);
         let Types {
-            Subject,
-            constructor,
-            Source,
-            ..
+            Subject, Source, ..
         } = &self.types;
         self.implement(
             &self.params.source,
@@ -197,7 +194,6 @@ impl Mapping {
                     let (member, local) = (&field.member.subject, &field.local);
                     qs! { field.span => #member: #local, }
                 });
-                let _Subject = &self.hidden._Subject;
                 q! {
                     type UpgradeErrors = #krate::ErrorCollection;
                     #[inline]
@@ -217,7 +213,8 @@ impl Mapping {
                         #fallback
                         #(#defaults)*
                         #upgrade
-                        ::core::result::Result::Ok(#constructor { #(#fields)* })
+                        #[allow(clippy::init_numbered_fields)]
+                        ::core::result::Result::Ok(#_Subject::Type { #(#fields)* })
                     }
                 }
             },

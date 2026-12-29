@@ -405,3 +405,49 @@ fn nested_objects_with_parameters_compare_with_every_baseline() {
         assert_eq!((name, value), (None, Some(2)));
     }
 }
+
+#[test]
+fn subjects_may_be_qualified_paths() {
+    trait Model {
+        type Named;
+        type Tuple;
+    }
+
+    struct Family;
+
+    #[derive(Debug, Default, PartialEq)]
+    struct Named<Value> {
+        value: Value,
+        count: u32,
+    }
+
+    #[derive(Debug, PartialEq)]
+    struct Tuple(&'static str);
+
+    impl Model for Family {
+        type Named = Named<String>;
+        type Tuple = Tuple;
+    }
+
+    #[optionized]
+    #[optionize(subject = <Family as Model>::Named, default)]
+    struct NamedPatch {
+        value: Option<String>,
+        count: Option<u32>,
+    }
+
+    #[optionized]
+    #[optionize(subject = "<Family as Model>::Tuple")]
+    struct TuplePatch(Option<&'static str>);
+
+    let patch = NamedPatch {
+        value: None,
+        count: Some(7),
+    };
+    let named = patch.upgrade().unwrap();
+    assert_eq!((named.value.as_str(), named.count), ("", 7));
+    assert_eq!(named.downgrade().count, Some(7));
+
+    let tuple = TuplePatch(Some("text")).upgrade().unwrap();
+    assert_eq!(tuple, Tuple("text"));
+}
