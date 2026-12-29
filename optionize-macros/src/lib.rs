@@ -29,8 +29,11 @@ pub fn helper(_: TokenStream) -> TokenStream {
 /// three. `#[discard]` then deletes the original struct, and `#[expand]` generates the code
 /// from the new one.
 ///
-/// `expand` is not a derive itself, because it has to change the struct: with `subject = ...`,
-/// it removes the skipped fields. A derive can only add code.
+/// This derive could also generate the code itself, since `#[discard]` deletes the original
+/// struct in any case. `expand` only exists for the sake of error messages. If a bound of an
+/// implementation is not satisfied, and a derive has generated the implementation, the compiler
+/// suggests to write it by hand "to avoid undesired bounds". But the bounds are not undesired
+/// here: they are what the fields need.
 #[doc(hidden)]
 #[proc_macro_derive(Prepare, attributes(optionize))]
 pub fn prepare(input: TokenStream) -> TokenStream {
