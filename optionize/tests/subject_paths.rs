@@ -236,7 +236,7 @@ fn subject_paths_support_tuple_and_unit_structs() {
 
 #[test]
 fn subject_skips_preserve_tuple_indices_and_compact_object_fields() {
-    use optionize::{Retain, Schema};
+    use optionize::Retain;
 
     #[optionized]
     #[optionize(subject = models::TupleSubject, partial(upgradable))]
@@ -244,9 +244,6 @@ fn subject_skips_preserve_tuple_indices_and_compact_object_fields() {
 
     let mut subject = models::TupleSubject(9, String::from("old"));
     let mut patch = PartialTuplePatch(Some(String::from("new")));
-    let view = patch.view();
-    assert!(view.v_0.is_none());
-    assert_eq!(view.v_1.map(String::as_str), Some("new"));
     assert!(patch.retain(&subject));
     subject.load(patch);
     assert_eq!(subject.0, 9);
@@ -366,4 +363,45 @@ fn subject_arguments_survive_expression_macro_forwarding() {
         value: Some(String::from("forwarded path")),
     };
     assert_eq!(bare.upgrade().unwrap().value, "forwarded path");
+}
+
+#[test]
+fn nested_objects_with_parameters_compare_with_every_baseline() {
+    #[optionized]
+    #[derive(Debug, PartialEq)]
+    struct Leaf<'v, Value> {
+        name: &'v str,
+        value: Value,
+    }
+
+    struct Tree<'v, Value> {
+        leaf: Leaf<'v, Value>,
+        aliased: Leaf<'v, Value>,
+    }
+
+    #[optionized]
+    #[optionize(subject = "Tree<'v, Value>")]
+    struct TreePatch<'v, Value> {
+        #[optionize(nest = "Leaf<'v, Value>")]
+        leaf: Option<LeafOptional<'v, Value>>,
+        #[optionize(nest = "Leaf<'v, Value>")]
+        aliased: Maybe<LeafOptional<'v, Value>>,
+    }
+
+    let name = String::from("name");
+    let leaf = |value: u32| Leaf { name: &name, value };
+    let tree = |value| Tree {
+        leaf: leaf(value),
+        aliased: leaf(value),
+    };
+    let patch = |value| -> TreePatch<'_, u32> { tree(value).downgrade() };
+
+    assert!(!patch(1).retain(&tree(1)));
+    assert!(!patch(1).retain(&patch(1)));
+    let mut changed = patch(2);
+    assert!(changed.retain(&tree(1)));
+    for leaf in [changed.leaf, changed.aliased] {
+        let LeafOptional { name, value } = leaf.unwrap();
+        assert_eq!((name, value), (None, Some(2)));
+    }
 }

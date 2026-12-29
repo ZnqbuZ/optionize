@@ -336,7 +336,7 @@
 //!
 //! ## Partial structs and skipped fields
 //!
-//! By default, objects implement [`Merge`], [`TryPatch`], [`Upgrade`],
+//! By default, objects implement [`Merge`], [`Retain`], [`TryPatch`], [`Upgrade`],
 //! and, unless a conversion can fail, [`Patch`].
 //! `partial` disables validation and upgrading. It also permits `skip`, which
 //! removes a field from the object and leaves that subject field untouched when
@@ -617,7 +617,7 @@
 //!     Duration::from_secs(9)
 //! );
 //!
-//! // Converted fields have no comparable view entry: their updates are kept.
+//! // Nothing says how to compare the two types, so the update is kept.
 //! let mut patch = ConfigOptional { timeout: Some(Seconds(7)) };
 //! assert!(patch.retain(&config));
 //! assert_eq!(patch.timeout, Some(Seconds(7)));
@@ -639,11 +639,6 @@
 //! assert_eq!(patch.timeout, Some(30));
 //! assert_eq!(patch.upgrade().unwrap().timeout, Duration::from_secs(30));
 //! ```
-//!
-//! The generated object stores the mapped type, so the subject's type needs no
-//! `PartialEq` or `Clone` for comparison. Against any baseline, a converted field
-//! borrows as unknown in the shared [`Schema`] view, which keeps its update rather
-//! than removing it, exactly like a baseline field the compared type cannot know.
 //!
 //! ### Fallible conversions
 //!
@@ -839,8 +834,8 @@
 //! subject type; the macro removes it from the local object. The same `partial`
 //! and upgrade-default rules apply. `subject` cannot be combined with `object`,
 //! struct-level `name`, or struct-level `attrs`. The implementations are the same: the
-//! object gets [`Merge`], [`TryPatch`], [`Patch`], [`Upgrade`], and [`Retain`], the
-//! subject gets [`Load`] and [`Downgrade`], and both get a [`Schema`].
+//! object gets [`Merge`], [`TryPatch`], [`Patch`], [`Upgrade`], and [`Retain`], and the
+//! subject gets [`Load`], [`Downgrade`], and [`Baseline`].
 //!
 //! ## Borrowed objects
 //!
@@ -848,7 +843,7 @@
 //! raw data. A **borrowed object** implements [`Upgrade`], [`TryPatch`], and
 //! [`Patch`] for `&Object` instead of `Object`: nothing is moved out, the caller keeps
 //! the raw value to correct and retry, and the subject may borrow from it. The owned
-//! struct keeps [`Merge`], [`Schema`], and [`Retain`], and subjects still `downgrade()`
+//! struct keeps [`Merge`], [`Retain`], and [`Baseline`], and subjects still `downgrade()`
 //! into it.
 //!
 //! Write a `&` before the generated name, as in `name = "&{}Raw"`, or before an
@@ -959,9 +954,10 @@
 //! assert_eq!(patch.socket_mark, None);
 //! ```
 //!
-//! The macro provides `Retain` automatically when the compared fields implement
-//! `PartialEq`. The subject itself need not implement `PartialEq`. Nested patches
-//! compare their fields recursively, and skipped fields do not participate.
+//! `retain` works when the compared fields implement `PartialEq`. The subject itself need
+//! not implement `PartialEq`. Nested patches compare their fields recursively, and
+//! skipped fields do not participate. Converted fields keep their
+//! updates, since their two sides have different types.
 //! Equality follows each field's `PartialEq` implementation; for example, a floating
 //! point `NaN` compares unequal to itself and remains in the patch.
 //!
@@ -982,17 +978,18 @@
 //! assert!(patch.retain(&Config { enabled: true }));
 //! ```
 //!
-//! A generic helper can accept either a full or partial baseline through
-//! `Schema<Subject, Patch>`. The macro generates both schemas. Neither callers nor
-//! generic helpers need to construct views:
+//! A generic function can accept both a complete subject and another patch as the baseline with
+//! the bound `Baseline<Subject, Patch::Object>`, which the macro implements for both. The bound
+//! has to name the object, because a subject can have several objects and is a baseline of each
+//! of them separately. A call infers it:
 //!
 //! ```rust
-//! use optionize::{optionized, Retain, Schema};
+//! use optionize::{optionized, Baseline, Retain};
 //!
-//! fn retain_changes<Patch, Subject, Baseline>(patch: &mut Patch, baseline: &Baseline) -> bool
+//! fn retain_changes<Patch, Subject, Current>(patch: &mut Patch, baseline: &Current) -> bool
 //! where
 //!     Patch: Retain<Subject>,
-//!     Baseline: Schema<Subject, Patch>,
+//!     Current: Baseline<Subject, Patch::Object>,
 //! {
 //!     patch.retain(baseline)
 //! }
@@ -1010,30 +1007,22 @@
 //! assert_eq!(patch.token.unwrap().0, "new");
 //! ```
 //!
-//! A different baseline type may implement `Schema<Subject, Patch>` without
-//! implementing patch operations. Its view must be the one owned by `Patch`;
-//! sharing the subject type alone does not make two object schemas interchangeable.
-//! Views borrow the known fields and recursively construct nested views. For a
-//! custom read-only baseline, start with `Default::default()` (all fields unknown)
-//! and fill the known `v_<subject_field>` entries. View fields have the same
-//! visibility as the annotated fields; tuple fields use `v_0`, `v_1`, and so on.
+//! You can use any other type as a baseline if you implement [`Baseline`] for it.
+//! [`Baseline::trim`] removes each update for which the type already has the same value, and
+//! returns whether any update remains. [`Merge::is_empty`] checks this for all fields,
+//! including those that the type does not know:
 //!
 //! ```rust
-//! use optionize::{optionized, Retain, Schema};
+//! use optionize::{optionized, Baseline, Merge, Retain};
 //!
 //! #[optionized]
 //! struct Config { enabled: bool, port: u16 }
 //! struct Status { active: bool }
 //!
-//! impl Schema<Config, ConfigOptional> for Status {
-//!     type View<'v> = <ConfigOptional as Schema<Config>>::View<'v>;
-//!     fn view<'s>(&'s self) -> <ConfigOptional as Schema<Config>>::View<'s>
-//!     where
-//!         Config: 's,
-//!     {
-//!         let mut view: <ConfigOptional as Schema<Config>>::View<'s> = Default::default();
-//!         view.v_enabled = Some(&self.active);
-//!         view
+//! impl Baseline<Config, ConfigOptional> for Status {
+//!     fn trim(&self, patch: &mut ConfigOptional) -> bool {
+//!         patch.enabled.take_if(|enabled| *enabled == self.active);
+//!         !patch.is_empty()
 //!     }
 //! }
 //!
@@ -1043,7 +1032,40 @@
 //! assert_eq!(patch.port, Some(8080)); // Status knows nothing about the port.
 //! ```
 //!
-//! Comparison requirements do not restrict other operations:
+//! For a nested object, use `patch.child.take_if(|child| !child.retain(&self.child))`.
+//!
+//! `is_empty` always returns `false` for an object with a flattened field that is not nested,
+//! because such a field always holds a value. If your baseline knows this field, compare it in
+//! `trim`, and return `true` only if its value differs or another field still holds an update.
+//!
+//! If you write a patch by hand, it can use the baselines of a generated object. Name that
+//! object as [`Retain::Object`]. In `retain`, move the updates into such an object, call
+//! `retain` on it, and take back what remains:
+//!
+//! ```rust
+//! use optionize::{optionized, Baseline, Retain};
+//!
+//! #[optionized]
+//! struct Config { enabled: bool, port: u16 }
+//! struct PortOnly(Option<u16>);
+//!
+//! impl Retain<Config> for PortOnly {
+//!     type Object = ConfigOptional;
+//!
+//!     fn retain(&mut self, baseline: &(impl Baseline<Config, ConfigOptional> + ?Sized)) -> bool {
+//!         let mut patch = ConfigOptional { enabled: None, port: self.0.take() };
+//!         patch.retain(baseline);
+//!         self.0 = patch.port;
+//!         self.0.is_some()
+//!     }
+//! }
+//!
+//! assert!(!PortOnly(Some(80)).retain(&Config { enabled: true, port: 80 }));
+//! assert!(!PortOnly(Some(80)).retain(&ConfigOptional { enabled: None, port: Some(80) }));
+//! ```
+//!
+//! A field that does not implement `PartialEq` only prevents comparisons. All other operations
+//! still work:
 //!
 //! ```rust
 //! use optionize::{optionized, Upgrade};
@@ -1160,7 +1182,7 @@ extern crate self as optionize;
 /// This macro generates a new struct (by default named `{OriginalName}Optional`) and implements [`Downgrade`] and
 /// [`Upgrade`] for converting between the full and the partial struct, [`Merge`] for combining partial ones, and
 /// [`Patch`] and [`TryPatch`] for updating the full one.
-/// It also provides [`Retain`] automatically when the compared fields support
+/// It also provides [`Retain`], whose `retain` works when the compared fields support
 /// equality; no additional attribute is needed.
 ///
 /// ## Struct-level attributes
@@ -1289,7 +1311,7 @@ pub use bounds::Same;
 pub use error::{Error, ErrorCollection, FieldInfo, TypeInfo};
 pub use merge::Merge;
 pub use patch::{Load, Patch, TryPatch};
-pub use retain::{Retain, Schema};
+pub use retain::{Baseline, Retain};
 pub use upgrade::{Downgrade, Upgrade};
 
 #[doc(hidden)]
@@ -1302,5 +1324,6 @@ pub mod __private {
 
     pub mod field {
         pub use crate::field::PartialEq;
+        pub use crate::retain::nested::Retain;
     }
 }

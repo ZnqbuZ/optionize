@@ -286,21 +286,10 @@ fn upgrade_evaluates_only_missing_defaults_once() {
 
 mod shared_state {
     use super::*;
-    use optionize::Schema;
 
     struct Object {
         value: Rc<Cell<Option<u32>>>,
         upgrade_calls: Rc<Cell<u32>>,
-    }
-
-    impl Schema<u32> for Object {
-        type View<'v> = ();
-        fn view<'s>(&'s self)
-        where
-            u32: 's,
-            Self: 's,
-        {
-        }
     }
 
     impl Downgrade<Object> for u32 {

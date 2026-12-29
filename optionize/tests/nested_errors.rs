@@ -1,4 +1,4 @@
-use optionize::{Downgrade, Error, Load, Merge, Patch, Schema, TryPatch, Upgrade, optionized};
+use optionize::{Downgrade, Error, Load, Merge, Patch, TryPatch, Upgrade, optionized};
 
 struct Object<'o>(&'o str);
 
@@ -46,20 +46,6 @@ impl<'s> TryPatch<&'s str> for Object<'s> {
 impl<'s> Patch<&'s str> for Object<'s> {
     fn patch(self, subject: &mut &'s str) {
         *subject = self.0;
-    }
-}
-
-impl<'s> Schema<&'s str> for Object<'s> {
-    type View<'v>
-        = &'s str
-    where
-        Self: 'v;
-
-    fn view<'o>(&'o self) -> Self::View<'o>
-    where
-        &'s str: 'o,
-    {
-        self.0
     }
 }
 
@@ -166,16 +152,6 @@ impl Merge<()> for Silent {
     }
 
     fn merge(&mut self, _: Self) {}
-}
-
-impl Schema<()> for Silent {
-    type View<'v> = ();
-
-    fn view<'s>(&'s self)
-    where
-        (): 's,
-    {
-    }
 }
 
 impl TryPatch<()> for Silent {

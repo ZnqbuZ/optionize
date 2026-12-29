@@ -1,6 +1,6 @@
 use core::marker::PhantomData;
 
-use optionize::{Downgrade, Load, Merge, Retain, Schema, Upgrade, optionized};
+use optionize::{Baseline, Downgrade, Load, Merge, Retain, Upgrade, optionized};
 use optionize_test_models as models;
 
 #[optionized]
@@ -132,11 +132,10 @@ fn upgrade_infers_shared_object_mappings_from_the_return_type() {
 
 #[test]
 fn retain_infers_shared_object_mappings_from_the_baseline() {
-    fn trim<Subject, Descriptor, Patch, Baseline>(patch: &mut Patch, baseline: &Baseline) -> bool
+    fn trim<Subject, Current, Patch>(patch: &mut Patch, baseline: &Current) -> bool
     where
-        Descriptor: Schema<Subject>,
-        Patch: Retain<Subject, Descriptor>,
-        Baseline: Schema<Subject, Descriptor>,
+        Patch: Retain<Subject>,
+        Current: Baseline<Subject, Patch::Object>,
     {
         patch.retain(baseline)
     }

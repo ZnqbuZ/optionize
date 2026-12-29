@@ -3,7 +3,7 @@ use darling::util::Override;
 use proc_macro2::{Ident, Span};
 use quote::format_ident;
 use syn::spanned::Spanned;
-use syn::{Error, Expr, Field, Index, Member, Result, Type, Visibility};
+use syn::{Error, Expr, Field, Index, Member, Result, Type};
 
 use super::{Ownership, Side, Sides, Traits};
 use crate::optionize::args::{FieldArgs, KeyedValue, TypeArg};
@@ -27,11 +27,7 @@ pub struct FieldIr {
     /// The location for errors about the field: its attributes `#[optionize(...)]`, or its name
     /// and type if it has none.
     pub span: Span,
-    /// The visibility of the field in the annotated struct. The field in the struct
-    /// [`Hidden::View`](super::Hidden::View) has the same.
-    pub visibility: Visibility,
-    /// The name of the variable that contains the value of this field in a generated function,
-    /// and the name of the field in [`Hidden::View`](super::Hidden::View).
+    /// The name of the variable that contains the value of this field in a generated function.
     pub local: Ident,
 }
 
@@ -334,7 +330,6 @@ impl FieldIr {
                 },
                 Type,
                 traits,
-                visibility: field.vis.clone(),
                 span,
             },
             field,

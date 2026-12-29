@@ -39,8 +39,8 @@ fn where_clause(
 
 impl Mapping {
     /// Generates the declarations of the structs, and all implementations. The latter are in a
-    /// `const _: () = { .. };`, so that the hidden structs for `TryPatch` and `Schema` are not
-    /// visible in the user's module.
+    /// `const _: () = { .. };`, so that the hidden struct for `TryPatch` is not visible in the
+    /// user's module.
     pub fn emit(&self) -> TokenStream {
         span!(self.span);
         let impls = [
@@ -49,7 +49,7 @@ impl Mapping {
             self.patch(),
             self.load(),
             self.retain(),
-            self.schema(),
+            self.baseline(),
             self.upgrade(),
             self.downgrade(),
         ];

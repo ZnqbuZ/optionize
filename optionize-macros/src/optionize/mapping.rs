@@ -17,7 +17,7 @@ use syn::spanned::Spanned;
 use syn::token::{Brace, Paren};
 use syn::{
     Data, DeriveInput, Error, Expr, Fields, FieldsNamed, FieldsUnnamed, Generics, Index, Lifetime,
-    PathArguments, Result, Type, TypePath, WherePredicate, parse2,
+    PathArguments, Result, Type, TypePath, parse2,
 };
 
 use super::args::{FieldArgs, KeyedValue, MarkedArgs, StructArgs, TypeArg};
@@ -73,9 +73,6 @@ pub struct Params {
     /// reference, its lifetime is one of them, even if the struct does not have it as a
     /// parameter.
     pub source: Generics,
-    /// The parameters of the struct [`Hidden::View`]: its lifetime, and the parameters of the
-    /// annotated struct.
-    pub view: Generics,
 }
 
 /// Names in the generated code that the user can see, or that could conflict with those of the
@@ -83,9 +80,6 @@ pub struct Params {
 pub struct Hidden {
     /// The struct that `TryPatch::stage` returns.
     pub Staged: Ident,
-    /// The struct that `Schema::view` returns. It has an `Option` with a reference for every
-    /// field of the subject.
-    pub View: Ident,
     /// The type parameter of `validate` and `upgrade`, for calls such as
     /// `patch.upgrade::<Config>()`.
     pub _Subject: Ident,
@@ -98,11 +92,7 @@ pub struct Hidden {
     /// `Child: Patch<..>` does not hold, it reports an error at the implementation. With
     /// `for<'v>`, it does not check the bound there, but only where the implementation is used.
     /// The struct then does not implement the trait, and everything else compiles.
-    ///
-    /// It is also the lifetime of [`View`](Self::View).
     pub binder: Lifetime,
-    /// The lifetime of `&self` in `Schema::view`.
-    pub this: Lifetime,
 }
 
 impl Mapping {
@@ -251,9 +241,7 @@ impl Mapping {
                     Staged: unused_ident(&format!("__{}OptionizeStaged", ident.unraw())),
                     _Subject: unused_ident("_Subject"),
                     _Object: unused_ident("_Object"),
-                    View: unused_ident(&format!("__{}OptionizeView", ident.unraw())),
                     binder: unused_lifetime("v"),
-                    this: unused_lifetime("s"),
                 },
             )
         };
@@ -398,6 +386,12 @@ impl Mapping {
                 };
                 default.map(|default| traits.default(&Subject, default))
             }),
+            types: Types {
+                Source: ownership.apply_to_type(&Object),
+                Subject,
+                constructor,
+                Object,
+            },
             params: {
                 let base = item.generics;
                 let mut source = base.clone();
@@ -408,22 +402,7 @@ impl Mapping {
                 {
                     source.params.insert(0, pq! { #lifetime });
                 }
-                let mut view = base.clone();
-                let lifetime = &hidden.binder;
-                view.params.insert(0, pq! { #lifetime });
-                view.make_where_clause()
-                    .predicates
-                    .extend::<[WherePredicate; 2]>([
-                        pq! { #Subject: #lifetime },
-                        pq! { #Object: #lifetime },
-                    ]);
-                Params { base, source, view }
-            },
-            types: Types {
-                Source: ownership.apply_to_type(&Object),
-                Subject,
-                constructor,
-                Object,
+                Params { base, source }
             },
             ownership,
             fields,

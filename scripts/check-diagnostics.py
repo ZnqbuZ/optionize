@@ -43,6 +43,8 @@ CASES = {
     "object_mutable": ("a borrowed object cannot be mutable", "mut"),
     "borrowed_load": ("mismatched types", "raw"),
     "as_missing_from": ("the trait bound `Seconds: From<Timeout>` is not satisfied", "[optionize(as = Seconds)]"),
+    "retain_incomparable": ("can't compare `Connection` with `Connection`", "current"),
+    "retain_unrelated": ("`ConfigOptional` cannot be compared with `u16`", "port"),
 }
 
 

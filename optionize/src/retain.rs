@@ -1,55 +1,85 @@
-/// Reads borrowed fields from complete subjects and partial representations.
+/// Removes the updates from a patch that make no difference, compared with a [`Baseline`] such
+/// as the current subject or a patch that was sent before.
 ///
-/// `Descriptor` selects the shared view and defaults to `Self`. The `optionized` macro
-/// implements `Schema<Subject>` for the object and `Schema<Subject, Object>` for
-/// the subject, including subjects from another crate. Other representations
-/// can implement the same schema to act as baselines without patch operations.
-pub trait Schema<Subject, Descriptor = Self>: Sized {
-    /// The borrowed field representation. Generated subject schemas reuse the
-    /// object's view type, including recursively constructed nested views.
-    type View<'v>
-    where
-        Subject: 'v,
-        Descriptor: 'v,
-        Self: 'v;
+/// The macro implements this trait for every object, even if its fields do not implement
+/// `PartialEq`. In that case, there is no [`Baseline`] to call it with. If you write a patch by
+/// hand, you only need this trait to compare the patch.
+pub trait Retain<Subject> {
+    /// The object that the baselines have to know: `retain` takes every
+    /// `Baseline<Subject, Object>`.
+    ///
+    /// The macro always uses the object itself. A patch that you write by hand can use an
+    /// object that the macro generates. Its `retain` then moves its updates into such an
+    /// object, calls `retain` on that, and takes back what remains. This way, the patch can be
+    /// compared with everything that is a baseline of the generated object.
+    type Object;
 
-    /// Borrows the known fields using the descriptor's shared view.
-    fn view<'s>(&'s self) -> <Descriptor as Schema<Subject>>::View<'s>
-    where
-        Subject: 's,
-        Descriptor: Schema<Subject> + 's;
+    /// Removes the updates that `baseline` already has. Returns `true` if any update remains,
+    /// and `false` if the whole patch can be omitted.
+    fn retain(&mut self, baseline: &(impl Baseline<Subject, Self::Object> + ?Sized)) -> bool;
 }
 
-/// Removes updates already represented by a borrowed baseline.
+/// A type that an `Object` can be compared with, because it knows the values of some or all
+/// fields of the `Subject`.
 ///
-/// The baseline may be the complete subject or any partial representation using
-/// the same schema. Missing baseline fields are unknown, so updates to them are
-/// retained. Returns `true` when updates remain and `false` when the entire patch
-/// can be omitted relative to this baseline.
+/// The macro implements it for the subject, which knows every field, and for the object, which
+/// only knows the fields for which it has an update. You can implement it for any other type
+/// that knows some of the fields. If the baseline does not know a field, the patch keeps its
+/// update.
 ///
-/// Equal ordinary fields become `None`. Flattened fields keep their values and
-/// contribute to the result; a containing optional nested patch can still be
-/// removed when all its updates are redundant. Skipped fields are ignored.
-/// Neither the baseline nor the patch's remaining values are cloned.
+/// If the baseline already has the value of an update, the field in the patch becomes `None`.
+/// This differs for some fields:
 ///
-/// Generated objects gain this trait automatically when their compared field
-/// types support equality. Other operations remain available without those
-/// comparison bounds.
-pub trait Retain<Subject, Descriptor: Schema<Subject> = Self>: Schema<Subject, Descriptor> {
-    /// Retains changes relative to the shared borrowed field representation.
-    #[doc(hidden)]
-    fn retain_view<'v>(&mut self, baseline: Descriptor::View<'v>) -> bool
-    where
-        Subject: 'v,
-        Descriptor: 'v;
+/// - A flattened field cannot become `None` and keeps its value, but does not count as a
+///   remaining update.
+/// - A nested object is compared field by field, and becomes `None` if no update remains in it.
+/// - A converted field always keeps its update.
+/// - Skipped fields are ignored.
+///
+/// Neither the baseline nor the patch is cloned.
+///
+/// The implementations of the macro require that the compared fields implement `PartialEq`. No
+/// other operation requires this.
+#[diagnostic::on_unimplemented(
+    message = "`{Object}` cannot be compared with `{Self}`",
+    label = "not a baseline of `{Object}`",
+    note = "`{Self}` must implement `Baseline<{Subject}, {Object}>`"
+)]
+pub trait Baseline<Subject, Object> {
+    /// Removes the updates from `patch` that `self` already has. Returns `true` if any update
+    /// remains.
+    fn trim(&self, patch: &mut Object) -> bool;
+}
 
-    /// Removes redundant updates and reports whether any changes remain.
-    fn retain<'b, Baseline: Schema<Subject, Descriptor>>(&mut self, baseline: &'b Baseline) -> bool
+/// The copy of [`Retain`] for bounds on nested objects. [`crate::field`] explains why copies
+/// are needed.
+pub mod nested {
+    use super::Baseline;
+
+    /// Copy of [`Retain`](super::Retain). `Known` is the type of the baseline.
+    ///
+    /// The baseline is a parameter of the trait here, not of the function, so that the bound
+    /// `Known: Baseline<Subject, Object::Object>` is in the implementation below. If generated
+    /// code had to state this bound, it would have to name the associated type
+    /// `<Child as Retain<Config>>::Object`. In some cases, the compiler replaces this by the
+    /// actual type when it checks the bounds, but not when it checks the body of the function.
+    /// It then considers them as two different types and reports an error. This happens if
+    /// `Child` has type parameters and is an associated type itself, such as
+    /// `<Field as Optional>::Value`; see [`Optional`](crate::types::Optional).
+    #[doc(hidden)]
+    pub trait Retain<const INDEX: usize, Subject, Known> {
+        fn __optionize_retain(&mut self, baseline: &Known) -> bool;
+    }
+
+    impl<const INDEX: usize, Subject, Known, Object> Retain<INDEX, Subject, Known> for Object
     where
-        Subject: 'b,
-        Descriptor: 'b,
+        Known: Baseline<Subject, Object::Object>,
+        Object: super::Retain<Subject>,
     {
-        self.retain_view(baseline.view())
+        #[inline]
+        fn __optionize_retain(&mut self, baseline: &Known) -> bool {
+            self.retain(baseline)
+        }
     }
 }
 
@@ -69,37 +99,27 @@ mod tests {
         value: Option<Value>,
     }
 
-    struct View<'v, Value> {
-        value: Option<&'v Value>,
-    }
-
-    impl<Value> Schema<Config<Value>> for ConfigPatch<Value> {
-        type View<'v>
-            = View<'v, Value>
-        where
-            Self: 'v;
-        fn view<'s>(&'s self) -> <Self as Schema<Config<Value>>>::View<'s>
-        where
-            Config<Value>: 's,
-        {
-            View {
-                value: self.value.as_ref(),
+    impl<Value> Baseline<Config<Value>, Self> for ConfigPatch<Value>
+    where
+        for<'v> Value: PartialEq,
+    {
+        fn trim(&self, patch: &mut Self) -> bool {
+            if let (Some(value), Some(baseline)) = (&patch.value, &self.value)
+                && value == baseline
+            {
+                patch.value = None;
             }
+            !patch.is_empty()
         }
     }
 
-    impl<Value> Schema<Config<Value>, ConfigPatch<Value>> for Config<Value> {
-        type View<'v>
-            = View<'v, Value>
-        where
-            Self: 'v;
-        fn view<'s>(&'s self) -> <ConfigPatch<Value> as Schema<Config<Value>>>::View<'s>
-        where
-            Config<Value>: 's,
-        {
-            View {
-                value: Some(&self.value),
-            }
+    impl<Value> Baseline<Config<Value>, ConfigPatch<Value>> for Config<Value>
+    where
+        for<'v> Value: PartialEq,
+    {
+        fn trim(&self, patch: &mut ConfigPatch<Value>) -> bool {
+            patch.value.take_if(|value| *value == self.value);
+            !patch.is_empty()
         }
     }
 
@@ -123,28 +143,18 @@ mod tests {
         }
     }
 
-    impl<Value> Retain<Config<Value>> for ConfigPatch<Value>
-    where
-        for<'v> Value: PartialEq,
-    {
-        fn retain_view<'v>(&mut self, baseline: View<'v, Value>) -> bool
-        where
-            Config<Value>: 'v,
-        {
-            if let (Some(value), Some(baseline)) = (self.value.as_ref(), baseline.value)
-                && value == baseline
-            {
-                self.value = None;
-            }
-            self.value.is_some()
+    impl<Value> Retain<Config<Value>> for ConfigPatch<Value> {
+        type Object = Self;
+
+        fn retain(&mut self, baseline: &(impl Baseline<Config<Value>, Self> + ?Sized)) -> bool {
+            baseline.trim(self)
         }
     }
 
-    fn trim<Patch, Baseline, Subject, Descriptor>(patch: &mut Patch, baseline: &Baseline) -> bool
+    fn trim<Patch, Current, Subject>(patch: &mut Patch, baseline: &Current) -> bool
     where
-        Patch: Retain<Subject, Descriptor>,
-        Baseline: Schema<Subject, Descriptor>,
-        Descriptor: Schema<Subject>,
+        Patch: Retain<Subject>,
+        Current: Baseline<Subject, Patch::Object>,
     {
         patch.retain(baseline)
     }
@@ -172,36 +182,8 @@ mod tests {
     }
 
     #[test]
-    fn retain_bound_includes_the_objects_own_schema() {
-        fn trim_same<Subject, Patch: Retain<Subject>>(patch: &mut Patch, baseline: &Patch) -> bool {
-            patch.retain(baseline)
-        }
-
-        fn trim_shared<Subject, Descriptor: Schema<Subject>, Patch: Retain<Subject, Descriptor>>(
-            patch: &mut Patch,
-            baseline: &Patch,
-        ) -> bool {
-            patch.retain(baseline)
-        }
-
-        let owned = String::from("borrowed");
-        let baseline = ConfigPatch {
-            value: Some(owned.as_str()),
-        };
-        let mut patch = ConfigPatch {
-            value: Some(owned.as_str()),
-        };
-        assert!(!trim_same(&mut patch, &baseline));
-        assert!(patch.value.is_none());
-
-        patch.value = Some(owned.as_str());
-        assert!(!trim_shared(&mut patch, &baseline));
-        assert!(patch.value.is_none());
-    }
-
-    #[test]
     fn retain_accepts_nested_bounds_with_normalized_field_aliases() {
-        // Exercise the same higher-ranked bounds as the generated impl.
+        // Use the same `for<..>` bounds as the generated implementations.
         #[allow(unused_lifetimes)]
         fn trim_two<Value>(
             first: &mut ConfigPatch<Value>,
@@ -209,11 +191,13 @@ mod tests {
             baseline: &Config<Value>,
         ) -> bool
         where
-            for<'c> ConfigPatch<Value>: Retain<Config<Value>>,
-            for<'c> <Option<ConfigPatch<Value>> as Optional>::Value: Retain<Config<Value>>,
+            for<'v> ConfigPatch<Value>: nested::Retain<0, Config<Value>, Config<Value>>,
+            for<'v> <Option<ConfigPatch<Value>> as Optional>::Value:
+                nested::Retain<1, Config<Value>, Config<Value>>,
         {
-            let first = Retain::<Config<Value>>::retain_view(first, baseline.view());
-            let second = Retain::<Config<Value>>::retain_view(second, baseline.view());
+            let first = nested::Retain::<0, Config<Value>, _>::__optionize_retain(first, baseline);
+            let second =
+                nested::Retain::<1, Config<Value>, _>::__optionize_retain(second, baseline);
             first | second
         }
 

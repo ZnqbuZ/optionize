@@ -39,7 +39,7 @@ fn generated_lifetimes_avoid_type_parameter_names() {
 
 #[test]
 fn generated_lifetimes_avoid_field_and_where_clause_binders() {
-    use optionize::{Patch, Schema, optionized};
+    use optionize::{Patch, optionized};
 
     #[optionized]
     #[optionize(partial(marked))]
@@ -69,21 +69,14 @@ fn generated_lifetimes_avoid_field_and_where_clause_binders() {
         second: assert_second,
         value: 1,
     };
-    let view = baseline.view();
-    assert_eq!(view.v_value, Some(&1));
-    view.v_first.unwrap()(&first);
-    view.v_second.unwrap()(&second);
 
-    let patch = CallbackConfig {
+    let mut patch = CallbackConfig {
         first: assert_second,
         second: assert_second,
         value: 2,
     }
     .downgrade();
-    let view = patch.view();
-    assert_eq!(view.v_value, Some(&2));
-    assert!(view.v_first.is_none());
-    assert!(view.v_second.is_none());
+    assert!(patch.retain(&baseline));
     patch.patch(&mut baseline);
     assert_eq!(baseline.value, 2);
     (baseline.first)(&first);
@@ -94,34 +87,38 @@ pub mod helper_names {
     use optionize::optionized;
 
     #[optionized]
-    #[optionize(name = "__NamedOptionizeView")]
+    #[optionize(name = "__NamedOptionizeStaged")]
     pub struct Named {
         pub value: u32,
     }
 
     #[derive(PartialEq)]
-    pub struct __FieldTypeOptionizeView {
+    pub struct __FieldTypeOptionizeStaged {
         pub value: u32,
     }
 
     #[optionized]
-    pub struct Generic<__GenericOptionizeView, __GenericOptionizeView0, __GenericOptionizeView1> {
-        pub first: __GenericOptionizeView,
-        pub second: __GenericOptionizeView0,
-        pub third: __GenericOptionizeView1,
+    pub struct Generic<
+        __GenericOptionizeStaged,
+        __GenericOptionizeStaged0,
+        __GenericOptionizeStaged1,
+    > {
+        pub first: __GenericOptionizeStaged,
+        pub second: __GenericOptionizeStaged0,
+        pub third: __GenericOptionizeStaged1,
     }
 
     #[optionized]
     pub struct FieldType {
-        pub value: __FieldTypeOptionizeView,
+        pub value: __FieldTypeOptionizeStaged,
     }
 
-    pub struct __ReverseOptionizeView {
+    pub struct __ReverseOptionizeStaged {
         pub value: u32,
     }
 
     #[optionized]
-    #[optionize(subject = "__ReverseOptionizeView")]
+    #[optionize(subject = "__ReverseOptionizeStaged")]
     pub struct Reverse {
         pub value: Option<u32>,
     }
@@ -129,12 +126,12 @@ pub mod helper_names {
     pub mod string_object {
         use optionize::optionized;
 
-        pub struct __SubjectOptionizeView {
+        pub struct __SubjectOptionizeStaged {
             pub value: Option<u32>,
         }
 
         #[optionized]
-        #[optionize(object = "__SubjectOptionizeView")]
+        #[optionize(object = "__SubjectOptionizeStaged")]
         pub struct Subject {
             pub value: u32,
         }
@@ -142,11 +139,11 @@ pub mod helper_names {
 }
 
 #[test]
-fn generated_view_names_avoid_object_generic_and_field_type_names() {
+fn generated_names_avoid_object_generic_and_field_type_names() {
     use helper_names::*;
 
     let baseline = Named { value: 1 };
-    let mut patch = Named { value: 1 }.downgrade::<__NamedOptionizeView>();
+    let mut patch = Named { value: 1 }.downgrade::<__NamedOptionizeStaged>();
     assert!(!patch.retain(&baseline));
 
     let baseline = Generic {
@@ -163,29 +160,29 @@ fn generated_view_names_avoid_object_generic_and_field_type_names() {
     assert!(!patch.retain(&baseline));
 
     let baseline = FieldType {
-        value: __FieldTypeOptionizeView { value: 4 },
+        value: __FieldTypeOptionizeStaged { value: 4 },
     };
     let mut patch = FieldType {
-        value: __FieldTypeOptionizeView { value: 4 },
+        value: __FieldTypeOptionizeStaged { value: 4 },
     }
     .downgrade();
     assert!(!patch.retain(&baseline));
 }
 
 #[test]
-fn generated_view_names_avoid_paths_in_attribute_strings() {
-    let baseline = helper_names::__ReverseOptionizeView { value: 5 };
+fn generated_names_avoid_paths_in_attribute_strings() {
+    let baseline = helper_names::__ReverseOptionizeStaged { value: 5 };
     let mut patch = helper_names::Reverse { value: Some(5) };
     assert!(!patch.retain(&baseline));
 
     let baseline = helper_names::string_object::Subject { value: 6 };
-    let mut patch = helper_names::string_object::__SubjectOptionizeView { value: Some(6) };
+    let mut patch = helper_names::string_object::__SubjectOptionizeStaged { value: Some(6) };
     assert!(!patch.retain(&baseline));
 }
 
 #[test]
-fn raw_field_names_preserve_views_and_renamed_mappings() {
-    use optionize::{Patch, Schema, optionized};
+fn raw_field_names_preserve_renamed_mappings() {
+    use optionize::{Patch, optionized};
     use optionize_test_models as models;
 
     #[optionized]
@@ -203,15 +200,12 @@ fn raw_field_names_preserve_views_and_renamed_mappings() {
 
     let patch = RawSubject { r#type: 7 }.downgrade();
     assert_eq!(patch.type_value, Some(7));
-    assert_eq!(patch.view().v_type, Some(&7));
     let subject = patch.upgrade().unwrap();
     assert_eq!(subject.r#type, 7);
-    assert_eq!(subject.view().v_type, Some(&7));
+    assert!(!subject.downgrade().retain(&RawSubject { r#type: 7 }));
 
     let mut subject = models::NestedSubject { value: 8 };
     let mut patch = RawPatch { r#type: Some(8) };
-    assert_eq!(subject.view().v_value, Some(&8));
-    assert_eq!(patch.view().v_value, Some(&8));
     assert!(!patch.retain(&subject));
     assert!(patch.r#type.is_none());
     patch.r#type = Some(9);

@@ -2,7 +2,7 @@
 
 use core::marker::PhantomData;
 
-use optionize::{Downgrade, Load, Merge, Patch, Retain, Schema, TryPatch, Upgrade, optionized};
+use optionize::{Baseline, Downgrade, Load, Merge, Patch, Retain, TryPatch, Upgrade, optionized};
 use optionize_test_models as models;
 
 #[optionized]
@@ -127,36 +127,28 @@ struct UncomparableContainer {
     flattened: Uncomparable,
 }
 
-// This independent representation knows only two renamed fields. It supplies
-// the shared view without implementing Merge or Retain.
+// A baseline that has nothing to do with the macro. It knows two of the fields, by other names.
 struct RenamedBaseline {
     active: Option<bool>,
     title: Option<String>,
 }
 
-impl Schema<Values, ValuesOptional> for RenamedBaseline {
-    type View<'v> = <ValuesOptional as Schema<Values>>::View<'v>;
-    // The generated view is named through its associated type.
-    #[allow(clippy::field_reassign_with_default)]
-    fn view<'s>(&'s self) -> <ValuesOptional as Schema<Values>>::View<'s>
-    where
-        Values: 's,
-    {
-        let mut view: <ValuesOptional as Schema<Values>>::View<'s> = Default::default();
-        view.v_enabled = self.active.as_ref();
-        view.v_label = self.title.as_ref();
-        view
+impl Baseline<Values, ValuesOptional> for RenamedBaseline {
+    fn trim(&self, patch: &mut ValuesOptional) -> bool {
+        patch
+            .enabled
+            .take_if(|enabled| self.active == Some(*enabled));
+        patch
+            .label
+            .take_if(|label| self.title.as_ref() == Some(label));
+        !patch.is_empty()
     }
 }
 
-fn retain_generic<Subject, Descriptor, Patch, Baseline>(
-    patch: &mut Patch,
-    baseline: &Baseline,
-) -> bool
+fn retain_generic<Subject, Patch, Current>(patch: &mut Patch, baseline: &Current) -> bool
 where
-    Descriptor: optionize::Schema<Subject>,
-    Patch: Retain<Subject, Descriptor>,
-    Baseline: Schema<Subject, Descriptor>,
+    Patch: Retain<Subject>,
+    Current: Baseline<Subject, Patch::Object>,
 {
     patch.retain(baseline)
 }
@@ -292,55 +284,78 @@ fn retain_accepts_full_and_partial_baselines_without_clone() {
 }
 
 #[test]
-fn schema_includes_optional_and_flattened_descendants() {
+fn retain_reaches_optional_and_flattened_descendants() {
     #[optionized]
+    #[derive(Debug)]
     struct Root {
         #[optionize(nest = OuterOptional)]
         outer: Outer,
     }
 
-    let full = Root {
+    let inner = |value, label: &str| Inner {
+        value,
+        label: label.into(),
+    };
+    let full = || Root {
         outer: Outer {
-            nested: Inner {
-                value: 1,
-                label: String::from("nested"),
-            },
-            flattened: Inner {
-                value: 2,
-                label: String::from("flattened"),
-            },
+            nested: inner(1, "nested"),
+            flattened: inner(2, "flattened"),
         },
     };
-    let outer = full.view().v_outer.unwrap();
-    let nested = outer.v_nested.unwrap();
-    let flattened = outer.v_flattened.unwrap();
-    assert_eq!(nested.v_value, Some(&1));
-    assert_eq!(nested.v_label.map(String::as_str), Some("nested"));
-    assert_eq!(flattened.v_value, Some(&2));
-    assert_eq!(flattened.v_label.map(String::as_str), Some("flattened"));
+    let all = || full().downgrade();
+    assert!(!all().retain(&full()));
+    assert!(!all().retain(&all()));
 
-    let mut partial = RootOptional {
+    // If a single value differs somewhere in the nested objects, only this value remains in the
+    // patch.
+    let changes: [fn(&mut OuterOptional); 4] = [
+        |outer| outer.nested.get_or_insert_with(empty_inner).value = Some(9),
+        |outer| outer.nested.get_or_insert_with(empty_inner).label = Some("new".into()),
+        |outer| outer.flattened.value = Some(9),
+        |outer| outer.flattened.label = Some("new".into()),
+    ];
+    for change in changes {
+        let mut expected = OuterOptional {
+            nested: None,
+            flattened: empty_inner(),
+        };
+        change(&mut expected);
+        let (mut left, mut right) = (all(), all());
+        change(left.outer.as_mut().unwrap());
+        change(right.outer.as_mut().unwrap());
+        assert!(left.retain(&full()));
+        assert!(right.retain(&all()));
+        assert_eq!(
+            format!("{:?}", left.outer),
+            format!("{:?}", Some(&expected))
+        );
+        assert_eq!(
+            format!("{:?}", right.outer),
+            format!("{:?}", Some(&expected))
+        );
+    }
+
+    // If a nested object is missing in the baseline, the baseline does not know its values, so
+    // the patch keeps all of them.
+    let mut patch = all();
+    assert!(patch.retain(&RootOptional { outer: None }));
+    assert_eq!(format!("{patch:?}"), format!("{:?}", all()));
+    assert!(patch.retain(&RootOptional {
         outer: Some(OuterOptional {
             nested: None,
             flattened: InnerOptional {
-                value: Some(3),
+                value: Some(2),
                 label: None,
             },
         }),
-    };
-    let outer = partial.view().v_outer.unwrap();
-    assert!(outer.v_nested.is_none());
-    let flattened = outer.v_flattened.unwrap();
-    assert_eq!(flattened.v_value, Some(&3));
-    assert_eq!(flattened.v_label, None);
-
-    partial.outer.as_mut().unwrap().nested = Some(empty_inner());
-    let nested = partial.view().v_outer.unwrap().v_nested.unwrap();
-    assert_eq!(nested.v_value, None);
-    assert_eq!(nested.v_label, None);
-
-    partial.outer = None;
-    assert!(partial.view().v_outer.is_none());
+    }));
+    let outer = patch.outer.unwrap();
+    assert_eq!(
+        format!("{:?}", outer.nested),
+        format!("{:?}", all().outer.unwrap().nested)
+    );
+    assert_eq!(outer.flattened.value, None);
+    assert_eq!(outer.flattened.label.as_deref(), Some("flattened"));
 }
 
 #[test]
@@ -459,23 +474,16 @@ fn retain_preserves_flattened_fields_missing_from_independent_baselines() {
         nested: Inner,
     }
 
-    struct Baseline {
+    struct Current {
         count: Option<u32>,
         nested: Option<Inner>,
     }
 
-    impl Schema<Config, ConfigOptional> for Baseline {
-        type View<'v> = <ConfigOptional as Schema<Config>>::View<'v>;
-
-        #[allow(clippy::field_reassign_with_default)]
-        fn view<'s>(&'s self) -> Self::View<'s>
-        where
-            Config: 's,
-        {
-            let mut view: Self::View<'s> = Default::default();
-            view.v_count = self.count.as_ref();
-            view.v_nested = self.nested.as_ref().map(Schema::view);
-            view
+    impl Baseline<Config, ConfigOptional> for Current {
+        fn trim(&self, patch: &mut ConfigOptional) -> bool {
+            let count = self.count != Some(patch.count);
+            let nested = &mut patch.nested;
+            count | self.nested.as_ref().is_none_or(|it| it.trim(nested))
         }
     }
 
@@ -485,7 +493,7 @@ fn retain_preserves_flattened_fields_missing_from_independent_baselines() {
         count: 0,
         nested: empty_inner(),
     };
-    assert!(patch.retain(&Baseline {
+    assert!(patch.retain(&Current {
         count: Some(0),
         nested: None,
     }));
@@ -495,7 +503,7 @@ fn retain_preserves_flattened_fields_missing_from_independent_baselines() {
 
     patch.nested.value = Some(0);
     patch.nested.label = Some(String::new());
-    assert!(patch.retain(&Baseline {
+    assert!(patch.retain(&Current {
         count: None,
         nested: Some(Inner {
             value: 0,
@@ -594,7 +602,7 @@ fn retain_accepts_external_subjects_without_wrappers() {
 }
 
 #[test]
-fn retain_infers_local_descriptors_for_external_nested_subjects() {
+fn retain_infers_local_objects_for_external_nested_subjects() {
     let baseline = models::ContainerSubject {
         nested: models::NestedSubject { value: 1 },
         flattened: models::NestedSubject { value: 2 },
@@ -610,39 +618,22 @@ fn retain_infers_local_descriptors_for_external_nested_subjects() {
 }
 
 #[test]
-fn schema_shares_borrowed_views_between_subject_and_object() {
-    use optionize::Schema;
-
-    let text = String::from("borrowed through the object schema");
-    let baseline = Borrowed { value: &text };
-    let view: <BorrowedOptional<'_> as Schema<Borrowed<'_>>>::View<'_> = baseline.view();
-
-    assert_eq!(view.v_value.copied(), Some(text.as_str()));
-    let mut patch = BorrowedOptional { value: Some(&text) };
-    assert!(!patch.retain_view(view));
-    assert!(patch.value.is_none());
+fn retain_compares_borrowed_values_with_the_subject_and_the_object() {
+    let text = String::from("borrowed");
+    let patch = || BorrowedOptional { value: Some(&text) };
+    assert!(!patch().retain(&Borrowed { value: &text }));
+    assert!(!patch().retain(&patch()));
+    assert!(patch().retain(&Borrowed { value: "other" }));
 }
 
 #[test]
-fn partial_operations_accept_nested_objects_without_subject_schemas() {
+fn partial_operations_accept_nested_objects_without_subject_baselines() {
     struct Child {
         value: u32,
     }
 
     struct ChildPatch {
         value: Option<u32>,
-    }
-
-    impl optionize::Schema<Child> for ChildPatch {
-        type View<'v> = Option<&'v u32>;
-
-        fn view<'s>(&'s self) -> <Self as optionize::Schema<Child>>::View<'s>
-        where
-            Child: 's,
-            Self: 's,
-        {
-            self.value.as_ref()
-        }
     }
 
     impl Downgrade<ChildPatch> for Child {
@@ -686,23 +677,22 @@ fn partial_operations_accept_nested_objects_without_subject_schemas() {
         }
     }
 
-    impl Retain<Child, ChildPatch> for ChildPatch {
-        fn retain_view<'v>(
-            &mut self,
-            baseline: <Self as optionize::Schema<Child>>::View<'v>,
-        ) -> bool
-        where
-            Child: 'v,
-            Self: 'v,
-        {
-            if self.value.as_ref() == baseline {
-                self.value = None;
-            }
-            self.value.is_some()
+    // `Child` does not implement `Baseline`. This only matters if `retain` is called.
+    impl Retain<Child> for ChildPatch {
+        type Object = Self;
+
+        fn retain(&mut self, baseline: &(impl Baseline<Child, Self> + ?Sized)) -> bool {
+            baseline.trim(self)
         }
     }
 
-    // Child deliberately has no Schema implementation.
+    impl Baseline<Child, ChildPatch> for ChildPatch {
+        fn trim(&self, patch: &mut ChildPatch) -> bool {
+            patch.value.take_if(|value| self.value == Some(*value));
+            patch.value.is_some()
+        }
+    }
+
     #[optionized]
     #[optionize(partial)]
     struct Parent {
@@ -713,7 +703,6 @@ fn partial_operations_accept_nested_objects_without_subject_schemas() {
     let mut patch = ParentOptional {
         child: Some(ChildPatch { value: Some(1) }),
     };
-    assert_eq!(patch.view().v_child.unwrap().copied(), Some(1));
     patch.merge(ParentOptional {
         child: Some(ChildPatch { value: Some(2) }),
     });
@@ -724,7 +713,6 @@ fn partial_operations_accept_nested_objects_without_subject_schemas() {
     patch.patch(&mut subject);
     assert_eq!(subject.child.value, 2);
     let mut patch = subject.downgrade();
-    assert_eq!(patch.view().v_child.unwrap().copied(), Some(2));
     let baseline = ParentOptional {
         child: Some(ChildPatch { value: Some(2) }),
     };
@@ -746,6 +734,8 @@ fn retain_accepts_independent_baselines_with_renamed_and_omitted_fields() {
         optional: Some(None),
     };
 
+    // The baseline can be a trait object.
+    assert!(patch.retain(&baseline as &dyn Baseline<Values, ValuesOptional>));
     assert!(retain_generic(&mut patch, &baseline));
     assert_eq!(patch.enabled, None);
     assert_eq!(patch.label, None);
@@ -754,6 +744,86 @@ fn retain_accepts_independent_baselines_with_renamed_and_omitted_fields() {
     assert_eq!(patch.optional, Some(None));
     assert_eq!(baseline.active, Some(false));
     assert_eq!(baseline.title.as_deref(), Some("same"));
+}
+
+/// Another patch for the same subject, written by hand. Its `retain` moves the update into the
+/// generated object and compares that. So it works with every baseline of the generated object.
+#[derive(Debug, PartialEq)]
+struct CountOnly(Option<u32>);
+
+impl Retain<Values> for CountOnly {
+    type Object = ValuesOptional;
+
+    fn retain(&mut self, baseline: &(impl Baseline<Values, ValuesOptional> + ?Sized)) -> bool {
+        let mut patch = ValuesOptional {
+            enabled: None,
+            count: self.0.take(),
+            label: None,
+            items: None,
+            optional: None,
+        };
+        patch.retain(baseline);
+        self.0 = patch.count;
+        !self.is_empty()
+    }
+}
+
+impl Baseline<Values, ValuesOptional> for CountOnly {
+    fn trim(&self, patch: &mut ValuesOptional) -> bool {
+        patch.count.take_if(|count| self.0 == Some(*count));
+        !patch.is_empty()
+    }
+}
+
+impl Merge<Values> for CountOnly {
+    fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+
+    fn merge(&mut self, other: Self) {
+        self.0 = other.0.or(self.0);
+    }
+}
+
+impl TryPatch<Values> for CountOnly {
+    type Staged = Self;
+    type PatchErrors = [optionize::Error; 0];
+
+    fn stage(self) -> Result<Self, Self::PatchErrors> {
+        Ok(self)
+    }
+
+    fn apply(staged: Self, subject: &mut Values) {
+        subject.count = staged.0.unwrap_or(subject.count);
+    }
+}
+
+#[test]
+fn hand_written_patches_reuse_the_baselines_of_a_generated_object() {
+    let values = || Values {
+        enabled: false,
+        count: 1,
+        label: String::new(),
+        items: Vec::new(),
+        optional: None,
+    };
+    let mut changed = CountOnly(Some(2));
+    assert!(changed.retain(&values()));
+    assert_eq!(changed, CountOnly(Some(2)));
+
+    // The baselines are the subject, the generated object, a patch of the same type, and a type
+    // that is neither.
+    let same = || CountOnly(Some(1));
+    assert!(!same().retain(&values()));
+    assert!(!same().retain(&values().downgrade::<ValuesOptional>()));
+    assert!(!same().retain(&same()));
+    assert!(same().retain(&RenamedBaseline {
+        active: None,
+        title: None,
+    }));
+
+    // Also in generic code.
+    assert!(!retain_generic(&mut same(), &values()));
 }
 
 #[test]

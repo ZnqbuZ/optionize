@@ -6,6 +6,14 @@ pub enum Side {
 }
 
 impl Side {
+    /// Returns `subject` for the subject, and `object` for the object.
+    pub fn pick<T>(self, subject: T, object: T) -> T {
+        match self {
+            Self::Subject => subject,
+            Self::Object => object,
+        }
+    }
+
     /// Creates a [`Sides`] from `own`, the value for this side, and `other`, the value for the
     /// other side.
     pub fn place<T>(self, own: T, other: T) -> Sides<T> {

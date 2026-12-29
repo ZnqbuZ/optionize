@@ -9,7 +9,9 @@
 //! `Child<'b>: PartialEq<1>`, and only one of them applies to each field.
 //!
 //! A copy has the same name as the original, does the same, and is implemented for every type
-//! that implements the original.
+//! that implements the original. The copies of traits from the standard library are in this
+//! module. That of [`Retain`](crate::Retain), which only nested fields need, is next to the
+//! original, in a module called `nested`.
 //!
 //! If a type lacks a trait, the compiler may report that it lacks the copy. The copies where
 //! this happens have an error message that names the original.
