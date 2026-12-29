@@ -247,6 +247,9 @@ impl Mapping {
                 upgradable,
                 has_default: args.default.is_some(),
                 side,
+                attrs: args
+                    .wrapped
+                    .map_or_else(Default::default, |wrapped| wrapped.into_inner().attrs),
             };
             let fields = match &mut data.fields {
                 Fields::Named(fields) => &mut fields.named,

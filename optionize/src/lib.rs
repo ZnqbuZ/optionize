@@ -100,6 +100,9 @@
 //! assert!(ConfigOptional { socket_mark: Some(None) }.upgrade().unwrap().socket_mark.is_none());
 //! ```
 //!
+//! Serde formats need a few attributes to
+//! [keep the three states apart](#attributes-for-every-wrapped-field).
+//!
 //! Ordinary fields have no implicit defaults during upgrading: `None` is missing
 //! even when the field's type implements `Default`, unless explicitly configured
 //! with `#[optionize(default)]` or `default = value` on the field or the struct.
@@ -348,6 +351,47 @@
 //! #[optionize(attrs(.., -derive(Clone)))]
 //! struct Config { port: u16 }
 //! ```
+//!
+//! ### Attributes for every wrapped field
+//!
+//! `wrapped(attrs(...))` on the struct applies the same rules to each field that the
+//! object wraps in `Option`. A field's own `attrs` then selects from the result, so
+//! it needs `..` to keep these attributes. Flattened fields are left alone.
+//!
+//! Serde formats need such attributes to tell an omitted update from a clear. By
+//! default, Serde reads an absent field and `null` alike as `None`, and writes an
+//! omitted update as `null`:
+//!
+//! ```rust
+//! use optionize::optionized;
+//! use serde::{Deserialize, Deserializer, Serialize};
+//!
+//! /// Reads a field that is present, so `null` becomes `Some(None)`.
+//! fn supplied<'de, D: Deserializer<'de>, Value: Deserialize<'de>>(
+//!     value: D,
+//! ) -> Result<Option<Value>, D::Error> {
+//!     Value::deserialize(value).map(Some)
+//! }
+//!
+//! #[optionized]
+//! #[optionize(wrapped(attrs(.., serde(
+//!     default, // An absent field is `None`.
+//!     deserialize_with = "supplied",
+//!     skip_serializing_if = "Option::is_none",
+//! ))))]
+//! #[derive(Serialize, Deserialize)]
+//! struct Config { host: String, label: Option<String> }
+//!
+//! let patch = serde_json::from_str::<ConfigOptional>(r#"{"label":null}"#).unwrap();
+//! assert_eq!(patch.host, None); // Leave the host.
+//! assert_eq!(patch.label, Some(None)); // Clear the label.
+//! assert_eq!(serde_json::to_string(&patch).unwrap(), r#"{"label":null}"#);
+//! // The host cannot be cleared, so `null` is an error.
+//! assert!(serde_json::from_str::<ConfigOptional>(r#"{"host":null}"#).is_err());
+//! ```
+//!
+//! Attributes written for the subject's own type, such as `#[serde(with = "...")]`,
+//! do not fit the wrapped field. Drop them with `attrs(.., -serde, serde(...))`.
 //!
 //! ### Derives that already ran
 //!
@@ -911,7 +955,7 @@
 //! `object = ...` generates trait implementations for an existing object instead
 //! of generating another struct. Its fields must match the mapping's types, names,
 //! `flatten`, `skip`, and `nest` choices. It cannot be combined with struct-level
-//! `name`, `attrs`, `subject`, or `marked`.
+//! `name`, `attrs`, `wrapped`, `subject`, or `marked`.
 //!
 //! `object` and `subject` both accept an unquoted type path or a string template.
 //! In strings, `{}` is replaced with the annotated struct's name. Generic arguments
@@ -1371,7 +1415,7 @@ extern crate self as optionize;
 /// ## Struct-level attributes
 ///
 /// Configure the mapping with
-/// `#[optionize(name = "...", attrs(...), partial, marked, default)]`,
+/// `#[optionize(name = "...", attrs(...), wrapped(attrs(...)), partial, marked, default)]`,
 /// optionally selecting either `object = ...` or `subject = ...`.
 /// Use `#[optionized(crate = path)]` to override automatic crate-path detection.
 ///
@@ -1389,7 +1433,7 @@ extern crate self as optionize;
 ///   Accepts a string template (`"pb::{}Optional<Value>"`) or an unquoted type path
 ///   (`pb::Config::<Value>`). In strings, `{}` is replaced with the subject's name.
 ///   Generic arguments must be explicit; unquoted generic paths use `::<Value>`.
-///   This cannot be combined with `subject`, `name`, `attrs`, or `marked`.
+///   This cannot be combined with `subject`, `name`, `attrs`, `wrapped`, or `marked`.
 ///   `object = &path` or `object = "&'o path"` borrows the object like `name = "&{}.."` does;
 ///   a lifetime requires the quoted form. A lifetime that is a parameter of the struct
 ///   lets the subject borrow from the object.
@@ -1411,6 +1455,9 @@ extern crate self as optionize;
 ///   Repeated lists are combined; `attrs()` alone clears inherited attributes but
 ///   does not reset other lists. Inherited attributes keep their order and are
 ///   copied at most once per original attribute; explicit attributes are not deduplicated.
+/// - `wrapped(attrs(...))`: Applies the same attribute-selection rules to every field that the
+///   object wraps in `Option`, before the field's own `attrs`, which selects from the result.
+///   See [Attributes for every wrapped field](crate#attributes-for-every-wrapped-field).
 /// - `partial`: Leaves out `Upgrade`, for objects that only update existing subjects. Skipped fields then need no default.
 ///   This cannot be combined with `default`.
 /// - `marked`: If the original struct has type parameters or lifetimes that are not used by the generated struct (e.g., due to skipped fields),

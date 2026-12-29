@@ -249,7 +249,8 @@ with runnable examples.
   recursive patch implementations for standard containers such as `Vec` or maps.
 - Serialization and deserialization are configured separately. If you serialize
   patches, configure your format to preserve the distinction between omitted
-  fields and explicit clears.
+  fields and explicit clears. `wrapped(attrs(...))` adds the attributes to every
+  field; see [the ones for Serde](https://docs.rs/optionize/latest/optionize/#attributes-for-every-wrapped-field).
 - `validate()` checks completeness and nested upgrade errors. Application rules
   such as allowed port ranges belong in your own validation.
 

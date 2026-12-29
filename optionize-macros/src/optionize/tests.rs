@@ -73,6 +73,10 @@ fn attributes_reject_conflicting_mapping_options() {
             quote!(object = Patch, marked),
             "`marked` cannot be used when `object` is specified",
         ),
+        (
+            quote!(object = Patch, wrapped(attrs())),
+            "`wrapped` cannot be used when `object` is specified",
+        ),
     ];
     for (options, expected) in cases {
         let messages = errors(quote! {
@@ -570,5 +574,55 @@ fn attributes_accumulate_replacements_and_clear_inherited_field_attributes() {
             String::new(),
             compact(quote!(#[doc = "first"] #[doc = "second"])),
         ]
+    );
+}
+
+#[test]
+fn wrapped_attributes_apply_before_those_of_the_field() {
+    let object = object(quote! {
+        #[optionize(wrapped(attrs(.., -old), attrs(new)))]
+        struct Config {
+            #[doc = "original"]
+            #[old]
+            inherited: u32,
+            #[doc = "original"]
+            #[optionize(attrs(.., doc = "own"))]
+            extended: u32,
+            #[doc = "original"]
+            #[optionize(attrs(.., -new, doc = "own"))]
+            excluded: u32,
+            #[doc = "original"]
+            #[optionize(attrs(doc = "own"))]
+            replaced: u32,
+            #[old]
+            #[optionize(flatten)]
+            flattened: u32,
+        }
+    });
+    assert_eq!(
+        field_attributes(&object),
+        [
+            compact(quote!(#[doc = "original"] #[new])),
+            compact(quote!(#[doc = "original"] #[new] #[doc = "own"])),
+            compact(quote!(#[doc = "original"] #[doc = "own"])),
+            compact(quote!(#[doc = "own"])),
+            compact(quote!(#[old])),
+        ]
+    );
+}
+
+#[test]
+fn wrapped_attributes_apply_to_declared_objects() {
+    let object = object(quote! {
+        #[optionize(subject = model::Config, wrapped(attrs(.., new)))]
+        struct Patch {
+            wrapped: Option<u32>,
+            #[optionize(flatten)]
+            flattened: u32,
+        }
+    });
+    assert_eq!(
+        field_attributes(&object),
+        [compact(quote!(#[new])), String::new()]
     );
 }

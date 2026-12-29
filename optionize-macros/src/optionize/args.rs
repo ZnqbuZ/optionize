@@ -36,6 +36,14 @@ pub struct MarkedArgs {
     pub attrs: AttributeArgs,
 }
 
+/// The options in `wrapped(...)`. They apply to every field that the object wraps in `Option`.
+#[derive(Debug, Default, FromMeta)]
+#[darling(default)]
+pub struct WrappedArgs {
+    #[darling(flatten)]
+    pub attrs: AttributeArgs,
+}
+
 #[derive(Debug, Default, FromAttributes)]
 #[darling(default, attributes(optionize), and_then = Self::check)]
 pub struct StructArgs {
@@ -43,6 +51,7 @@ pub struct StructArgs {
     pub general: GeneralArgs,
     pub partial: Flag,
     pub marked: Option<KeyedValue<Override<MarkedArgs>>>,
+    pub wrapped: Option<KeyedValue<WrappedArgs>>,
     /// The type of the object. If it is a reference, such as `&Object` or `&'a Object`, the macro
     /// implements `TryPatch`, `Patch`, and `Upgrade` for this reference instead of `Object`. The
     /// same applies to `name`.
@@ -82,15 +91,22 @@ impl StructArgs {
             }
         }
 
-        if self.object.is_some()
-            && let Some(marked) = &self.marked
-        {
-            // `marked` changes the declaration of the object, but with `object = ...`, the user
-            // has already declared it.
-            errors.push(
-                darling::Error::custom("`marked` cannot be used when `object` is specified")
-                    .with_span(&marked.span()),
-            );
+        if self.object.is_some() {
+            // Both options change the declaration of the object, but with `object = ...`, the
+            // user has already declared it.
+            for (name, span) in [
+                ("marked", self.marked.as_ref().map(KeyedValue::span)),
+                ("wrapped", self.wrapped.as_ref().map(KeyedValue::span)),
+            ] {
+                if let Some(span) = span {
+                    errors.push(
+                        darling::Error::custom(format!(
+                            "`{name}` cannot be used when `object` is specified"
+                        ))
+                        .with_span(&span),
+                    );
+                }
+            }
         }
 
         if self.partial.is_present()
