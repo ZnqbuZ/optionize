@@ -4,17 +4,17 @@ use optionize::{Downgrade, Load, Upgrade, optionized};
 
 #[rustfmt::skip]
 macro_rules! scaled {
-    ($name:ident, $value:ty, $raw:ty, $default:path) => {
+    ($Name:ident, $Value:ty, $Raw:ty, $default:path) => {
         #[optionized]
         #[derive(Debug, PartialEq)]
-        struct $name {
+        struct $Name {
             #[optionize(default = $default)]
-            named: $value,
-            #[optionize(as = $raw, with(
-                from = |raw: $raw| <$value>::from(raw) * 3,
-                into = |value: $value| (value / 3) as $raw,
+            named: $Value,
+            #[optionize(as = $Raw, with(
+                from = |raw: $Raw| <$Value>::from(raw) * 3,
+                into = |value: $Value| (value / 3) as $Raw,
             ))]
-            converted: $value,
+            converted: $Value,
         }
     };
 }

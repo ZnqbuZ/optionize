@@ -88,11 +88,11 @@ pub struct GenericFormatted<Value> {
 }
 
 macro_rules! forwarded_objects {
-    ($($name:ident => $object:expr),+ $(,)?) => {
+    ($($Name:ident => $Object:expr),+ $(,)?) => {
         $(
             #[optionized]
-            #[optionize(object = $object)]
-            pub struct $name<Value> {
+            #[optionize(object = $Object)]
+            pub struct $Name<Value> {
                 value: Value,
             }
         )+

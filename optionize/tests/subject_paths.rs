@@ -341,11 +341,11 @@ fn subject_markers_support_tuple_and_unit_objects() {
 #[test]
 fn subject_arguments_survive_expression_macro_forwarding() {
     macro_rules! patches {
-        ($($name:ident => $subject:expr),+ $(,)?) => {
+        ($($Name:ident => $Subject:expr),+ $(,)?) => {
             $(
                 #[optionized]
-                #[optionize(subject = $subject)]
-                struct $name<Value> {
+                #[optionize(subject = $Subject)]
+                struct $Name<Value> {
                     value: Option<Value>,
                 }
             )+
