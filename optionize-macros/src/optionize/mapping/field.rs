@@ -8,13 +8,13 @@ use syn::{Error, Expr, Field, Index, Lifetime, Member, Result, Type};
 use super::{Ownership, Side, Sides, Traits};
 use crate::optionize::args::{FieldArgs, KeyedValue, TypeArg};
 use crate::optionize::common::{Bounded, Crate, ToStringExt, is_own, pqs};
-use crate::optionize::utils::{format, located_at, span};
+use crate::optionize::utils::{contains, format, is_lifetime, located_at, span};
 
 /// A field of the subject, with everything that is necessary to generate code for it.
 pub struct FieldIr {
     /// The type of the field in the subject. The type in the object is in `managed`.
     pub Type: Type,
-    /// Writes the paths of the functions that the two types of the field have from traits.
+    /// Writes the paths of the traits that the two types of the field have to implement.
     pub traits: Traits,
     /// The name of the field in both structs, or its index in a tuple struct.
     pub member: Sides<Member>,
@@ -220,6 +220,7 @@ impl FieldIr {
         let traits = Traits {
             krate: context.krate.clone(),
             index,
+            has_lifetimes: contains(q! { #Type #Object }, is_lifetime),
             span,
         };
         let value = match (Nest, Converted) {

@@ -17,3 +17,32 @@ pub trait Merge<Subject>: Sized {
     /// field that is not nested always takes the value from `other`.
     fn merge(&mut self, other: Self);
 }
+
+/// The copy of [`Merge`] for bounds on nested objects. [`crate::field`] explains why copies are
+/// needed.
+pub mod nested {
+    /// Copy of [`Merge`](super::Merge).
+    #[doc(hidden)]
+    #[diagnostic::on_unimplemented(
+        message = "the trait bound `{Self}: Merge<{Subject}>` is not satisfied"
+    )]
+    pub trait Merge<const INDEX: usize, Subject> {
+        fn __optionize_is_empty(&self) -> bool;
+        fn __optionize_merge(&mut self, other: Self);
+    }
+
+    impl<const INDEX: usize, Subject, Object> Merge<INDEX, Subject> for Object
+    where
+        Object: super::Merge<Subject>,
+    {
+        #[inline]
+        fn __optionize_is_empty(&self) -> bool {
+            self.is_empty()
+        }
+
+        #[inline]
+        fn __optionize_merge(&mut self, other: Self) {
+            self.merge(other);
+        }
+    }
+}

@@ -1364,7 +1364,10 @@ pub mod __private {
     pub use crate::types::{Mapped, Optional};
 
     pub mod field {
-        pub use crate::field::{PartialEq, TryFrom};
+        pub use crate::field::{Clone, Default, From, PartialEq, TryFrom};
+        pub use crate::merge::nested::Merge;
+        pub use crate::patch::nested::{Patch, TryPatch};
         pub use crate::retain::nested::Retain;
+        pub use crate::upgrade::nested::{Downgrade, Upgrade};
     }
 }

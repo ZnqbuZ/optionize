@@ -120,7 +120,8 @@ impl Mapping {
                 (Value::Plain, Ownership::Borrowed { .. }) => {
                     span!(field.span);
                     let Type = &field.Type;
-                    vec![pq! { #Type: ::core::clone::Clone }]
+                    let Clone = field.traits.disambiguate(pq! { ::core::clone::Clone });
+                    vec![pq! { #Type: #Clone }]
                 }
                 _ => Vec::new(),
             })
@@ -137,7 +138,7 @@ impl Mapping {
                     .map(|name| Ident::new(name, Span::mixed_site().located_at(field.span)));
                 let Trait = {
                     let (krate, Type) = (&self.krate, &field.Type);
-                    q! { #krate::#Trait<#Type> }
+                    field.traits.disambiguate(pq! { #krate::#Trait<#Type> })
                 };
                 Some([
                     pq! { #Nest: #Trait },

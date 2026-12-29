@@ -19,7 +19,8 @@ impl Mapping {
                 match &field.managed.value {
                     Value::Nested(Nest) => {
                         let Nest = self.ownership.apply_to_type(Nest);
-                        q! { <#Nest as #krate::TryPatch<#Type>>::Staged }
+                        let TryPatch = field.traits.disambiguate(pq! { #krate::TryPatch<#Type> });
+                        q! { <#Nest as #TryPatch>::Staged }
                     }
                     // `stage` has already converted the value, so this is the type in the
                     // subject.
@@ -192,7 +193,10 @@ impl Mapping {
                 .filter_map(|field| {
                     let Nest = self.ownership.apply_to_type(field.managed.nest()?);
                     let (Type, span, lifetime) = (&field.Type, field.span, &self.hidden.binder);
-                    Some(pqs! { span => for<#lifetime> #Nest: #krate::Patch<#Type> })
+                    let Patch = field
+                        .traits
+                        .disambiguate(pqs! { span => #krate::Patch<#Type> });
+                    Some(pqs! { span => for<#lifetime> #Nest: #Patch })
                 })
                 .chain(self.stage_bounds()),
             // There is never an error here: the object has no conversion that can fail, and its

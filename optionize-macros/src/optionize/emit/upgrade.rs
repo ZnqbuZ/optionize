@@ -273,7 +273,10 @@ impl Mapping {
                 let (Type, span, lifetime) = (&field.Type, field.span, &self.hidden.binder);
                 match &field.managed.value {
                     Value::Nested(Nest) => {
-                        vec![pqs! { span => for<#lifetime> #Type: #krate::Downgrade<#Nest> }]
+                        let Downgrade = field
+                            .traits
+                            .disambiguate(pqs! { span => #krate::Downgrade<#Nest> });
+                        vec![pqs! { span => for<#lifetime> #Type: #Downgrade }]
                     }
                     Value::Converted(conversion) => conversion.downgrade.bounds.clone(),
                     Value::Plain => Vec::new(),

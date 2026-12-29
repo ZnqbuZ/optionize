@@ -103,8 +103,11 @@ impl Mapping {
                 self.managed().flat_map(|field| {
                     let (Type, index, span) = (&field.Type, field.traits.index, field.span);
                     let binder = &self.hidden.binder;
+                    let PartialEq = field
+                        .traits
+                        .disambiguate(pqs! { span => ::core::cmp::PartialEq });
                     match &field.managed.value {
-                        Value::Plain => vec![pqs! { span => for<#binder> #Type: #krate::__private::field::PartialEq<#index> }],
+                        Value::Plain => vec![pqs! { span => for<#binder> #Type: #PartialEq }],
                         Value::Nested(Nest) => {
                             let Baseline = baseline.pick(Type, Nest);
                             vec![pqs! { span =>

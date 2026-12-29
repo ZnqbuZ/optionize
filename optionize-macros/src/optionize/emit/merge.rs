@@ -65,7 +65,10 @@ impl Mapping {
             self.managed().filter_map(|field| {
                 let Nest = field.managed.nest()?;
                 let (Type, span) = (&field.Type, field.span);
-                Some(pqs! { span => #Nest: #krate::Merge<#Type> })
+                let Merge = field
+                    .traits
+                    .disambiguate(pqs! { span => #krate::Merge<#Type> });
+                Some(pqs! { span => #Nest: #Merge })
             }),
             q! {
                 #[inline]

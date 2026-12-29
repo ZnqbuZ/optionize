@@ -184,3 +184,50 @@ pub trait Downgrade<Object>: Sized {
     where
         Object: Same<_Object>;
 }
+
+/// The copies of [`Upgrade`] and [`Downgrade`] for bounds on nested structs. [`crate::field`]
+/// explains why copies are needed.
+pub mod nested {
+    use core::error::Error;
+
+    /// Copy of [`Upgrade`](super::Upgrade).
+    #[doc(hidden)]
+    pub trait Upgrade<const INDEX: usize, Subject>: Sized {
+        type UpgradeErrors: IntoIterator<Item: Error + Send + Sync>;
+        fn __optionize_validate(&self) -> Result<(), Self::UpgradeErrors>;
+        fn __optionize_upgrade(self) -> Result<Subject, Self::UpgradeErrors>;
+    }
+
+    impl<const INDEX: usize, Subject, Object> Upgrade<INDEX, Subject> for Object
+    where
+        Object: super::Upgrade<Subject>,
+    {
+        type UpgradeErrors = Object::UpgradeErrors;
+
+        #[inline]
+        fn __optionize_validate(&self) -> Result<(), Self::UpgradeErrors> {
+            self.validate()
+        }
+
+        #[inline]
+        fn __optionize_upgrade(self) -> Result<Subject, Self::UpgradeErrors> {
+            self.upgrade()
+        }
+    }
+
+    /// Copy of [`Downgrade`](super::Downgrade).
+    #[doc(hidden)]
+    pub trait Downgrade<const INDEX: usize, Object> {
+        fn __optionize_downgrade(self) -> Object;
+    }
+
+    impl<const INDEX: usize, Object, Subject> Downgrade<INDEX, Object> for Subject
+    where
+        Subject: super::Downgrade<Object>,
+    {
+        #[inline]
+        fn __optionize_downgrade(self) -> Object {
+            self.downgrade()
+        }
+    }
+}

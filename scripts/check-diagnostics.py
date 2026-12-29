@@ -47,6 +47,8 @@ CASES = {
     "retain_incomparable": ("can't compare `Connection` with `Connection`", "current"),
     "retain_unrelated": ("`ConfigOptional` cannot be compared with `u16`", "port"),
     "nest_unknown": ("`Child` does not declare a mapping", "[optionize(nest)]"),
+    "default_missing_static": ("the trait bound `Name<'static>: Default` is not satisfied", "[optionize(default)]"),
+    "trait_not_imported": ("trait `Upgrade` which provides `upgrade` is implemented but not in scope", "upgrade"),
     "skip_without_default": ("the trait bound `Connection: Default` is not satisfied", "[optionize(skip)]"),
 }
 
@@ -86,9 +88,13 @@ def main():
             errors = [item for item in diagnostics if item.get("level") == "error" and item.get("spans")]
             assert result.returncode and errors, result.stderr
             # Several places may have the same error, but none that follows from it.
+            children = [child for error in errors for child in error["children"]]
             for error in errors:
                 texts = [error["message"], *(child["message"] for child in error["children"])]
                 assert any(message in text for text in texts), result.stderr
+            # Hidden items must not be suggested.
+            replacements = [span["suggested_replacement"] or "" for child in children for span in child["spans"]]
+            assert not any("private" in text for text in replacements), result.stderr
             # One place, which may have several labels.
             [(file, start, end)] = {
                 (span["file_name"], span["byte_start"], span["byte_end"])

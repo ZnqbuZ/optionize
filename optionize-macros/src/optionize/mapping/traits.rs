@@ -1,29 +1,64 @@
 use darling::util::Override;
-use proc_macro2::{Ident, Span, TokenStream};
-use quote::ToTokens;
-use syn::{Expr, Path};
+use proc_macro2::{Span, TokenStream};
+use quote::{ToTokens, format_ident};
+use syn::{Expr, Path, PathArguments, PathSegment};
 
 use crate::optionize::args::DefaultArg;
 use crate::optionize::common::{Bounded, Crate};
-use crate::optionize::utils::span;
+use crate::optionize::utils::{located_at, span};
 
-/// Writes the paths of the functions that the types of a field have because they implement a
-/// trait.
+/// Writes the paths of the traits that the types of a field have to implement.
+///
+/// Usually, this is just the path of the trait. If one of the types contains a lifetime, it is
+/// the path of the copy of the trait in `__private::field`. The module `field` of the runtime
+/// crate explains what the copies are for.
 pub struct Traits {
     pub krate: Crate,
-    /// The position of the field in the subject. The copies of the traits in
-    /// `__private::field` have it as a parameter, so that each field has its own bounds. The
-    /// module `field` of the runtime crate explains what they are for.
+    /// The position of the field in the subject. The copies have it as a parameter, so that
+    /// each field has its own bounds.
     pub index: usize,
+    /// Whether one of the types contains a lifetime.
+    pub has_lifetimes: bool,
     pub span: Span,
 }
 
 impl Traits {
+    /// Returns the path to use for `Trait` in a bound: that of the copy if one of the types
+    /// contains a lifetime, and otherwise `Trait` itself.
+    ///
+    /// The copy would work in any case, but the original is easier to understand in error
+    /// messages and in the documentation of the user's crate.
+    pub fn disambiguate(&self, Trait: Path) -> Path {
+        if !self.has_lifetimes {
+            return Trait;
+        }
+        span!(self.span);
+        let (krate, index) = (located_at(&self.krate, self.span), &self.index);
+        let Some(PathSegment { ident, arguments }) = Trait.segments.last() else {
+            return Trait;
+        };
+        let arguments = match arguments {
+            PathArguments::AngleBracketed(arguments) => Some(&arguments.args),
+            _ => None,
+        };
+        pq! { #krate::__private::field::#ident<#index, #arguments> }
+    }
+
     /// Returns the path of the function `name` that `Type` has because it implements `Trait`,
     /// as in `<Child as Default>::default`.
     pub fn function(&self, Type: impl ToTokens, Trait: Path, name: &str) -> TokenStream {
         span!(self.span);
-        let name = Ident::new(name, Span::mixed_site().located_at(self.span));
+        let Trait = self.disambiguate(Trait);
+        let name = format_ident!(
+            "{}{name}",
+            // The functions of the copies have a prefix.
+            if self.has_lifetimes {
+                "__optionize_"
+            } else {
+                ""
+            },
+            span = Span::mixed_site().located_at(self.span),
+        );
         q! { <#Type as #Trait>::#name }
     }
 
@@ -35,6 +70,7 @@ impl Traits {
     pub fn bounded_function(&self, Type: impl ToTokens, Trait: Path, name: &str) -> Bounded<Expr> {
         span!(self.span);
         let function = self.function(&Type, Trait.clone(), name);
+        let Trait = self.disambiguate(Trait);
         Bounded {
             bounds: vec![pq! { #Type: #Trait }],
             code: pq! { #function },

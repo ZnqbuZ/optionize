@@ -1,5 +1,6 @@
-use crate::bounds::Is;
 use core::error::Error;
+
+use crate::bounds::Is;
 
 /// Patches a subject in two steps, so that a patch that fails leaves the subject unchanged.
 ///
@@ -141,3 +142,46 @@ pub trait Load<Object>: TryLoad<Object> + Is<Object, Type: Patch<Self>> {
 }
 
 impl<Subject: TryLoad<Object>, Object: Patch<Subject>> Load<Object> for Subject {}
+
+/// The copies of [`TryPatch`] and [`Patch`] for bounds on nested objects. [`crate::field`]
+/// explains why copies are needed.
+pub mod nested {
+    use core::error::Error;
+
+    /// Copy of [`TryPatch`](super::TryPatch).
+    #[doc(hidden)]
+    pub trait TryPatch<const INDEX: usize, Subject>: Sized {
+        type Staged;
+        type PatchErrors: IntoIterator<Item: Error + Send + Sync>;
+        fn __optionize_stage(self, subject: &Subject) -> Result<Self::Staged, Self::PatchErrors>;
+        fn __optionize_apply(staged: Self::Staged, subject: &mut Subject);
+    }
+
+    impl<const INDEX: usize, Subject, Object> TryPatch<INDEX, Subject> for Object
+    where
+        Object: super::TryPatch<Subject>,
+    {
+        type Staged = Object::Staged;
+        type PatchErrors = Object::PatchErrors;
+
+        #[inline]
+        fn __optionize_stage(self, subject: &Subject) -> Result<Self::Staged, Self::PatchErrors> {
+            self.stage(subject)
+        }
+
+        #[inline]
+        fn __optionize_apply(staged: Self::Staged, subject: &mut Subject) {
+            Self::apply(staged, subject);
+        }
+    }
+
+    /// Copy of [`Patch`](super::Patch). It has no functions, because generated code only uses
+    /// it in bounds.
+    #[doc(hidden)]
+    pub trait Patch<const INDEX: usize, Subject> {}
+
+    impl<const INDEX: usize, Subject, Object> Patch<INDEX, Subject> for Object where
+        Object: super::Patch<Subject>
+    {
+    }
+}

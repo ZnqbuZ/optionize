@@ -432,6 +432,41 @@ fn converted_fields_accept_any_type() {
 }
 
 #[test]
+fn only_fields_with_a_lifetime_name_copies_of_the_traits() {
+    let expand = |lifetime: TokenStream| {
+        let output = parse(quote! {
+            #[optionize(name = "&{}Raw")]
+            struct Config<'v, Value> {
+                #[optionize(nest)]
+                nested: Child<#lifetime Value>,
+                // Only the type in the object contains the lifetime.
+                #[optionize(as = Raw::<#lifetime Value>)]
+                converted: Field<Value>,
+                #[optionize(default)]
+                plain: Field<#lifetime Value>,
+            }
+        });
+        compact(output.unwrap())
+    };
+    let (without, with) = (expand(quote!()), expand(quote!('v,)));
+    for name in [
+        "Downgrade",
+        "Merge",
+        "TryPatch",
+        "Patch",
+        "Upgrade",
+        "From",
+        "Default",
+        "Clone",
+        "PartialEq",
+    ] {
+        let copy = format!("__private::field::{name}<");
+        assert!(!without.contains(&copy), "{name}: {without}");
+        assert!(with.contains(&copy), "{name}: {with}");
+    }
+}
+
+#[test]
 fn attributes_reject_unknown_options_and_literal_attribute_entries() {
     for input in [
         quote!(

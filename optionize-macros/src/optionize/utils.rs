@@ -1,4 +1,4 @@
-use proc_macro2::{Ident, Span, TokenStream};
+use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::ext::IdentExt;
 use syn::parse::Parse;
@@ -72,6 +72,19 @@ pub fn call(
             function(#argument)
         }
     }
+}
+
+/// Returns whether `wanted` is true for any of the `tokens`, including those inside of groups.
+pub fn contains(tokens: TokenStream, wanted: fn(&TokenTree) -> bool) -> bool {
+    tokens.into_iter().any(|token| match &token {
+        TokenTree::Group(group) => contains(group.stream(), wanted),
+        token => wanted(token),
+    })
+}
+
+/// Returns whether `token` is the `'` at the beginning of a lifetime.
+pub fn is_lifetime(token: &TokenTree) -> bool {
+    matches!(token, TokenTree::Punct(punct) if punct.as_char() == '\'')
 }
 
 /// Returns whether `attr` is `#[deprecated]`, `#[allow(deprecated)]`, or

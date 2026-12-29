@@ -1,16 +1,17 @@
 //! Copies of traits, for the bounds that generated code puts on the types of fields.
 //!
 //! Generated code cannot always use the original traits. An example is a struct with two fields
-//! of the types `Child<'a>` and `Child<'b>`. To compare them, the implementation needs the
-//! bounds `Child<'a>: PartialEq` and `Child<'b>: PartialEq`. When the compiler looks for the
-//! bound that applies to one of the types, it ignores the lifetimes. So it finds two bounds,
-//! cannot choose between them, and reports an error. A copy of the trait has the index of the
-//! field as an additional parameter. The bounds are then `Child<'a>: PartialEq<0>` and
-//! `Child<'b>: PartialEq<1>`, and only one of them applies to each field.
+//! of the types `Child<'a>` and `Child<'b>` that are filled with their defaults. The
+//! implementation needs the bounds `Child<'a>: Default` and `Child<'b>: Default`. When the
+//! compiler looks for the bound that applies to one of the types, it ignores the lifetimes. So
+//! it finds two bounds, cannot choose between them, and reports an error. A copy of the trait
+//! has the index of the field as an additional parameter. The bounds are then
+//! `Child<'a>: Default<0>` and `Child<'b>: Default<1>`, and only one of them applies to each
+//! field.
 //!
 //! A copy has the same name as the original, does the same, and is implemented for every type
 //! that implements the original. The copies of traits from the standard library are in this
-//! module. That of [`Retain`](crate::Retain), which only nested fields need, is next to the
+//! module. The traits of this crate only need copies for nested fields. These are next to the
 //! original, in a module called `nested`.
 //!
 //! If a type lacks a trait, the compiler may report that it lacks the copy. The copies where
@@ -64,6 +65,54 @@ where
     #[inline]
     fn __optionize_try_from(value: Value) -> Result<Self, Box<dyn Error + Send + Sync>> {
         Self::try_from(value).map_err(Into::into)
+    }
+}
+
+/// Copy of [`core::convert::From`], for fields with `as`.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "the trait bound `{Self}: From<{Value}>` is not satisfied"
+)]
+pub trait From<const INDEX: usize, Value> {
+    fn __optionize_from(value: Value) -> Self;
+}
+
+impl<const INDEX: usize, Value, Converted> From<INDEX, Value> for Converted
+where
+    Converted: core::convert::From<Value>,
+{
+    #[inline]
+    fn __optionize_from(value: Value) -> Self {
+        Self::from(value)
+    }
+}
+
+/// Copy of [`core::default::Default`]. Upgrading uses it to fill a missing field.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(message = "the trait bound `{Self}: Default` is not satisfied")]
+pub trait Default<const INDEX: usize> {
+    fn __optionize_default() -> Self;
+}
+
+impl<const INDEX: usize, Value: core::default::Default> Default<INDEX> for Value {
+    #[inline]
+    fn __optionize_default() -> Self {
+        Self::default()
+    }
+}
+
+/// Copy of [`core::clone::Clone`]. Upgrading and patching with a borrowed object use it,
+/// because the values cannot be moved out of a reference.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(message = "the trait bound `{Self}: Clone` is not satisfied")]
+pub trait Clone<const INDEX: usize> {
+    fn __optionize_clone(&self) -> Self;
+}
+
+impl<const INDEX: usize, Value: core::clone::Clone> Clone<INDEX> for Value {
+    #[inline]
+    fn __optionize_clone(&self) -> Self {
+        self.clone()
     }
 }
 

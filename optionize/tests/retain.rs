@@ -1139,3 +1139,38 @@ fn is_empty_reports_whether_any_field_holds_an_update() {
     );
     assert!(UnitOptional.is_empty());
 }
+
+#[test]
+fn nothing_is_left_of_a_patch_that_retains_nothing() {
+    type Alias<'s> = Leaf<'s>;
+
+    #[optionized]
+    #[derive(Clone)]
+    struct Leaf<'s> {
+        value: &'s str,
+    }
+    // The types of the first two fields differ only in their lifetimes. The type of the third
+    // is an alias for that of the first.
+    #[optionized]
+    #[derive(Clone)]
+    struct Tree<'a, 'b> {
+        #[optionize(flatten, nest)]
+        first: Leaf<'a>,
+        #[optionize(flatten, nest)]
+        second: Leaf<'b>,
+        #[optionize(flatten, nest)]
+        third: Alias<'a>,
+    }
+
+    let value = String::from("same");
+    let leaf = Leaf { value: &value };
+    let tree = Tree {
+        first: leaf.clone(),
+        second: leaf.clone(),
+        third: leaf,
+    };
+    let mut patch = tree.clone().downgrade();
+    assert!(!patch.is_empty());
+    assert!(!patch.retain(&tree));
+    assert!(patch.is_empty());
+}
