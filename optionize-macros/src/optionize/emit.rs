@@ -15,7 +15,7 @@ use proc_macro2::{Ident, Span, TokenStream};
 use syn::punctuated::Punctuated;
 use syn::{Generics, WhereClause, WherePredicate};
 
-use super::mapping::{Mapping, Ownership, Sides, Types, Value};
+use super::mapping::{Mapping, Ownership, Types, Value};
 use super::utils::span;
 use field::FieldView;
 
@@ -44,24 +44,27 @@ impl Mapping {
     pub fn emit(&self) -> TokenStream {
         span!(self.span);
         let impls = [
-            // `Mapped`, which tells the parent of a nested struct what is on the other side of
-            // its mapping.
+            // `Subject` and `Object`, which tell the parent of a nested struct what is on the
+            // other side of its mapping.
             {
                 let krate = &self.krate;
                 let Types {
                     Subject, Object, ..
                 } = &self.types;
-                let (Own, Other) = Sides {
-                    subject: Subject,
-                    object: Object,
-                }
-                .relative(self.side);
-                self.implement(
-                    &self.params.base,
-                    q! { #krate::__private::Mapped for #Own },
-                    [],
-                    q! { type Other = #Other; },
-                )
+                let impls = self.nestable.iter().map(|side| {
+                    let (header, body) = side.pick(
+                        (
+                            q! { #krate::__private::Subject for #Subject },
+                            q! { type Object = #Object; },
+                        ),
+                        (
+                            q! { #krate::__private::Object for #Object },
+                            q! { type Subject = #Subject; },
+                        ),
+                    );
+                    self.implement(&self.params.base, header, [], body)
+                });
+                impls.collect()
             },
             self.merge(),
             self.try_patch(),

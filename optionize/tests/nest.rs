@@ -1,5 +1,5 @@
-//! `nest` without a type. The macro then uses the object that the nested struct declares with
-//! its own `#[optionized]`.
+//! `nest` without a type. The macro then uses the struct on the other side of the mapping that
+//! the nested struct belongs to.
 
 use optionize::{Downgrade, Load, Merge, Retain, TryLoad, Upgrade, optionized};
 
@@ -212,4 +212,139 @@ fn external_subjects_need_no_type() {
     });
     assert_eq!(service.address.port, 3);
     assert_eq!(service.fallback.port, 2);
+}
+
+/// The nested objects are generated, but the parent is not annotated, so its patch is declared
+/// with `subject = ...`.
+#[test]
+fn generated_objects_know_their_subject() {
+    #[derive(Debug, PartialEq)]
+    struct Service {
+        address: Address,
+        fallback: Option<Address>,
+        backup: Address,
+    }
+
+    #[optionized]
+    #[optionize(subject = Service)]
+    struct ServicePatch {
+        #[optionize(nest)]
+        address: Option<wire::EndpointPatch<u16>>,
+        #[optionize(nest)]
+        fallback: Option<Option<wire::EndpointPatch<u16>>>,
+        #[optionize(flatten, nest)]
+        backup: wire::EndpointPatch<u16>,
+    }
+
+    let patch = |port| wire::EndpointPatch { port };
+    let mut service = ServicePatch {
+        address: Some(patch(Some(1))),
+        fallback: Some(None),
+        backup: patch(Some(2)),
+    }
+    .upgrade()
+    .unwrap();
+    service
+        .try_load(ServicePatch {
+            address: None,
+            fallback: Some(Some(patch(Some(3)))),
+            backup: patch(None),
+        })
+        .unwrap();
+    assert_eq!(
+        service,
+        Service {
+            address: wire::Endpoint { port: 1 },
+            fallback: Some(wire::Endpoint { port: 3 }),
+            backup: wire::Endpoint { port: 2 },
+        }
+    );
+}
+
+/// `attrs` adds a second `#[optionized]`, so the generated object is itself a subject. What `nest`
+/// finds then depends on the parent.
+#[test]
+fn a_struct_can_be_a_subject_and_an_object() {
+    #[optionized]
+    #[optionize(attrs(derive(Debug, PartialEq), optionized))]
+    #[derive(Debug, PartialEq)]
+    struct Child {
+        port: u16,
+    }
+    #[derive(Debug, PartialEq)]
+    struct Parent {
+        child: Child,
+    }
+
+    #[optionized]
+    #[optionize(subject = Parent)]
+    struct Patch {
+        #[optionize(nest)]
+        child: Option<ChildOptional>,
+    }
+    let child = ChildOptional { port: Some(1) };
+    assert_eq!(
+        Patch { child: Some(child) }.upgrade().unwrap().child,
+        Child { port: 1 }
+    );
+
+    #[optionized]
+    struct Draft {
+        #[optionize(nest)]
+        child: ChildOptional,
+    }
+    let child = ChildOptionalOptional {
+        port: Some(Some(2)),
+    };
+    assert_eq!(
+        DraftOptional { child: Some(child) }
+            .upgrade()
+            .unwrap()
+            .child,
+        ChildOptional { port: Some(2) }
+    );
+}
+
+/// The generated object is also the object of a second subject. `nest` then finds the one that
+/// is written on the object.
+#[test]
+fn an_object_can_have_two_subjects() {
+    #[derive(Debug, PartialEq)]
+    struct Second {
+        port: u16,
+    }
+    #[optionized]
+    #[optionize(attrs(optionized, optionize(subject = Second)))]
+    #[derive(Debug, PartialEq)]
+    struct First {
+        port: u16,
+    }
+    let patch = || FirstOptional { port: Some(1) };
+    assert_eq!(patch().upgrade::<First>().unwrap(), First { port: 1 });
+    assert_eq!(patch().upgrade::<Second>().unwrap(), Second { port: 1 });
+
+    #[derive(Debug, PartialEq)]
+    struct Parent {
+        first: First,
+        second: Second,
+    }
+    #[optionized]
+    #[optionize(subject = Parent)]
+    struct ParentPatch {
+        #[optionize(nest = First)]
+        first: Option<FirstOptional>,
+        #[optionize(nest)]
+        second: Option<FirstOptional>,
+    }
+    let parent = ParentPatch {
+        first: Some(patch()),
+        second: Some(patch()),
+    };
+    assert_eq!(
+        parent.upgrade().unwrap(),
+        Parent {
+            first: First { port: 1 },
+            second: Second { port: 1 },
+        }
+    );
 }

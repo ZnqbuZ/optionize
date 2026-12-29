@@ -235,9 +235,10 @@ impl FieldIr {
                     Override::Explicit(Nest) => {
                         Type::Path(Nest.format(context.ident, &context.SelfType)?)
                     }
-                    Override::Inherit => pqs! { span =>
-                        <#Declared as #krate::__private::Mapped>::Other
-                    },
+                    Override::Inherit => context.side.pick(
+                        pqs! { span => <#Declared as #krate::__private::Subject>::Object },
+                        pqs! { span => <#Declared as #krate::__private::Object>::Subject },
+                    ),
                 })
             }
             None => None,

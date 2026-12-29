@@ -1033,7 +1033,9 @@
 //! annotation, but its fields have to be visible to the object. Declare ordinary object
 //! fields as `Option<Value>` yourself; type aliases for `Option` also work.
 //! Flattened fields retain their declared types. In this direction, a field's `name`
-//! selects the **subject** field, and `nest` stands for the nested **subject** type.
+//! selects the **subject** field, and `nest` stands for the nested **subject** type. It
+//! needs no type if the nested object declares its subject with `subject = ...`, as
+//! `EndpointPatch` does here, or if `#[optionized]` has generated the nested object.
 //!
 //! ```rust
 //! use optionize::{optionized, Load, Downgrade, Upgrade, Retain};
@@ -1609,7 +1611,7 @@ pub use upgrade::{Downgrade, Upgrade};
 pub mod __private {
     pub use optionize_macros::{Helper, Prepare, discard, expand};
 
-    pub use crate::types::{Mapped, Optional};
+    pub use crate::types::{Object, Optional, Subject};
 
     pub mod field {
         pub use crate::field::{Clone, Default, From, PartialEq, TryFrom};

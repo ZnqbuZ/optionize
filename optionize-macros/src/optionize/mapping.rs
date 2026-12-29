@@ -39,6 +39,9 @@ pub struct Mapping {
     pub params: Params,
     /// Whether the annotated struct is the subject or the object.
     pub side: Side,
+    /// The structs that a parent can nest with `nest` alone, without the type on the other side.
+    /// These are the annotated struct, and the object if the macro generates it.
+    pub nestable: Vec<Side>,
     pub ownership: Ownership,
     pub fields: Vec<FieldIr>,
     pub hidden: Hidden,
@@ -353,6 +356,18 @@ impl Mapping {
             krate: krate.clone(),
             span,
             side,
+            nestable: {
+                // The generated object can have an `#[optionized]` of its own, which the user
+                // adds with `attrs(...)`. If that one has a `subject = Other`, the object belongs
+                // to two subjects, but it can only tell a parent one of them. This is `Other`,
+                // because it is the one that is written on the object.
+                let object = generated
+                    && !StructArgs::from_attributes(&item.attrs)
+                        .is_ok_and(|args| args.subject.is_some());
+                iter::once(side)
+                    .chain(object.then_some(Side::Object))
+                    .collect()
+            },
             declarations: {
                 let derive = q! { #[derive(#krate::__private::Helper)] };
                 match side {
