@@ -124,6 +124,8 @@ pub struct Context<'c> {
     pub SelfType: TokenStream,
     /// Whether the object implements `Upgrade`, which it does unless there is `partial`.
     pub upgradable: bool,
+    /// Whether the struct has the option `object`.
+    pub has_object: bool,
     /// Whether the struct has the option `default`.
     pub has_default: bool,
     /// Whether the annotated struct is the subject or the object.
@@ -170,6 +172,17 @@ impl FieldIr {
                 })
             });
         span!(span);
+
+        if context.has_object
+            && let Some(span) = args.general.attrs.span()
+        {
+            // The user has declared the fields of the object, so there is no generated field to
+            // put the attributes on.
+            return Err(Error::new(
+                span,
+                "`attrs` cannot be used when `object` is specified",
+            ));
+        }
 
         let member = {
             let [mut subject, mut object] = [index, position].map(|index| {

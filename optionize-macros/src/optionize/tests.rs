@@ -307,6 +307,16 @@ fn attributes_reject_options_in_incompatible_struct_shapes() {
             ),
             "`name` attribute cannot be used on unnamed structs",
         ),
+        (
+            quote!(
+                #[optionize(object = Patch)]
+                struct Config {
+                    #[optionize(attrs(doc = "text"))]
+                    value: u32,
+                }
+            ),
+            "`attrs` cannot be used when `object` is specified",
+        ),
     ];
     for (input, expected) in cases {
         let messages = errors(input.clone());

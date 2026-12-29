@@ -993,7 +993,7 @@
 //! `object = ...` generates trait implementations for an existing object instead
 //! of generating another struct. Its fields must match the mapping's types, names,
 //! `flatten`, `skip`, and `nest` choices. It cannot be combined with struct-level
-//! `name`, `attrs`, `wrapped`, `subject`, or `marked`.
+//! `name`, `attrs`, `wrapped`, `subject`, or `marked`, nor with `attrs` on a field.
 //!
 //! `object` and `subject` both accept an unquoted type path or a string template.
 //! In strings, `{}` is replaced with the annotated struct's name. Generic arguments
@@ -1520,6 +1520,7 @@ extern crate self as optionize;
 ///   With `subject = ...`, names the corresponding subject field instead.
 /// - `attrs`: Applies the same attribute-selection rules as struct-level `attrs`
 ///   to the generated field. For example, `attrs(+doc)` inherits only its documentation.
+///   This cannot be combined with `object` on the struct.
 /// - `flatten`: Instructs the macro **not** to wrap the field's type in `Option<Value>`. The field will have the exact same type in the generated struct,
 ///   so it always takes part in patching and merging, even when its own value is `None`.
 /// - `skip`: Removes the field entirely from the generated struct.

@@ -144,7 +144,8 @@ impl Mapping {
         // changed below. If the user has declared the object elsewhere, it is not part of the
         // output.
         let mut item = input.clone();
-        let generated = side == Side::Subject && args.object.is_none();
+        let has_object = args.object.is_some();
+        let generated = side == Side::Subject && !has_object;
         let (Object, borrow) = match side {
             Side::Object => (SelfType.clone(), None),
             Side::Subject => {
@@ -248,6 +249,7 @@ impl Mapping {
                 binder: &hidden.binder,
                 SelfType,
                 upgradable,
+                has_object,
                 has_default: args.default.is_some(),
                 side,
                 attrs: args
