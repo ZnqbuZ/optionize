@@ -7,7 +7,7 @@ use syn::spanned::Spanned;
 use syn::{Expr, ExprLit, Lit, LitStr, Meta, Result};
 
 use crate::optionize::common::{Bounded, pqs, reread};
-use crate::optionize::utils::format;
+use crate::optionize::utils::{format, replace_self};
 
 /// The value of an option, with the span of its key. The key is `default` in `default = ...`,
 /// and `marked` in `marked(...)`.
@@ -59,8 +59,8 @@ impl<T: FromMeta> FromMeta for KeyedValue<T> {
 /// Rust only accepts an expression as the value of an option. Types such as `Vec<String>` or
 /// `&'static str` are not valid expressions, so they have to be written as a string.
 ///
-/// In a string, `{}` stands for the name of the annotated struct. [`format`](Self::format)
-/// inserts this name. The string can only be parsed after that.
+/// In a string, `{}` stands for the name of the annotated struct, and `Self` for its type.
+/// [`format`](Self::format) inserts them. The string can only be parsed after that.
 #[derive(Debug)]
 pub enum TypeArg<Parsed> {
     Pattern(LitStr),
@@ -89,10 +89,11 @@ impl<Parsed: ToTokens> ToTokens for TypeArg<Parsed> {
     }
 }
 
-impl<Parsed: Parse> TypeArg<Parsed> {
-    pub fn format(self, ident: &Ident) -> Result<Parsed> {
+impl<Parsed: Parse + ToTokens> TypeArg<Parsed> {
+    pub fn format(self, ident: &Ident, SelfType: &TokenStream) -> Result<Parsed> {
         match self {
-            Self::Pattern(pattern) => format(&pattern, ident),
+            // `Self` has already been replaced in the struct, but not inside of strings.
+            Self::Pattern(pattern) => replace_self(&format::<Parsed>(&pattern, ident)?, SelfType),
             Self::Direct(Type) => Ok(Type),
         }
     }

@@ -580,7 +580,8 @@
 //!
 //! The object's type may be any type, such as a tuple or an array. Attribute values
 //! are parsed as expressions, so generic arguments use `::<...>`, and a type that is
-//! not also an expression is quoted, as in `as = "&'static str"`.
+//! not also an expression is quoted, as in `as = "&'static str"`. As everywhere in the
+//! struct and its options, `Self` is the annotated struct.
 //!
 //! A converted field combines with `flatten` and with `default`, but not with
 //! `nest`, which already determines the object's field type. Under `subject = ...`,

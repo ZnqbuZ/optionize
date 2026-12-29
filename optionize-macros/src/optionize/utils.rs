@@ -1,9 +1,9 @@
-use proc_macro2::{Ident, Span, TokenStream, TokenTree};
+use proc_macro2::{Group, Ident, Span, TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::ext::IdentExt;
 use syn::parse::Parse;
 use syn::punctuated::Punctuated;
-use syn::{Attribute, LitStr, Meta, Result, Token};
+use syn::{Attribute, LitStr, Meta, Result, Token, parse2};
 
 // Defines the macros `q!` and `pq!` for the rest of the block. They are `qs!` and `pqs!` with
 // the span `$span`.
@@ -85,6 +85,35 @@ pub fn contains(tokens: TokenStream, wanted: fn(&TokenTree) -> bool) -> bool {
 /// Returns whether `token` is the `'` at the beginning of a lifetime.
 pub fn is_lifetime(token: &TokenTree) -> bool {
     matches!(token, TokenTree::Punct(punct) if punct.as_char() == '\'')
+}
+
+/// Replaces each `Self` in `code` by `SelfType`.
+///
+/// The macro copies types and functions of the user into other structs and implementations,
+/// where `Self` would be a different type.
+pub fn replace_self<Code: ToTokens + Parse>(code: &Code, SelfType: &TokenStream) -> Result<Code> {
+    fn is_self(token: &TokenTree) -> bool {
+        matches!(token, TokenTree::Ident(ident) if ident == "Self")
+    }
+    fn replace(tokens: TokenStream, SelfType: &TokenStream) -> TokenStream {
+        tokens
+            .into_iter()
+            .flat_map(|token| match token {
+                // Leave groups without `Self` as they are. A fragment of a `macro_rules!`, such
+                // as `$ty:ty`, is a group as well, and loses this property if it is created
+                // anew.
+                TokenTree::Group(group) if contains(group.stream(), is_self) => {
+                    let mut replaced =
+                        Group::new(group.delimiter(), replace(group.stream(), SelfType));
+                    replaced.set_span(group.span());
+                    TokenTree::Group(replaced).into()
+                }
+                token if is_self(&token) => located_at(SelfType, token.span()),
+                token => token.into(),
+            })
+            .collect()
+    }
+    parse2(replace(code.to_token_stream(), SelfType))
 }
 
 /// Returns whether `attr` is `#[deprecated]`, `#[allow(deprecated)]`, or

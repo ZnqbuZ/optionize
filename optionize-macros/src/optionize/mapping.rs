@@ -22,7 +22,7 @@ use syn::{
 
 use super::args::{FieldArgs, KeyedValue, MarkedArgs, StructArgs, TypeArg};
 use super::common::{Bounded, Crate, Errors, pqs, qs};
-use super::utils::{is_deprecated, span};
+use super::utils::{is_deprecated, replace_self, span};
 
 pub use field::{Context, DefaultValue, FieldIr, Managed, Value};
 pub use ownership::Ownership;
@@ -98,9 +98,17 @@ impl Mapping {
     /// Reads the options of the struct and its fields.
     pub fn new(krate: &Crate, input: TokenStream) -> Result<Self> {
         let mut errors = Errors::default();
-        let input = parse2::<DeriveInput>(input)?;
-        let span = input.span();
+        let declared = parse2::<DeriveInput>(input)?;
+        let span = declared.span();
         span!(span);
+
+        let SelfType = {
+            let ident = &declared.ident;
+            let (_, type_generics, _) = declared.generics.split_for_impl();
+            let type_generics = type_generics.as_turbofish();
+            q! { #ident #type_generics }
+        };
+        let input = replace_self(&declared, &SelfType)?;
 
         let args = StructArgs::from_attributes(&input.attrs).map_err(|error| {
             // The options of the fields cannot be used without those of the struct. Read them
@@ -124,13 +132,9 @@ impl Mapping {
         };
 
         let ident = &input.ident;
-        let Own = {
-            let (_, type_generics, _) = input.generics.split_for_impl();
-            q! { #ident #type_generics }
-        };
         let Subject = match args.subject {
-            Some(Subject) => Subject.format(ident)?.into_token_stream(),
-            None => Own.clone(),
+            Some(Subject) => Subject.format(ident, &SelfType)?.into_token_stream(),
+            None => SelfType.clone(),
         };
 
         // The declaration of the object. It starts as a copy of the annotated struct and is
@@ -139,7 +143,7 @@ impl Mapping {
         let mut item = input.clone();
         let generated = side == Side::Subject && args.object.is_none();
         let (Object, borrow) = match side {
-            Side::Object => (Own, None),
+            Side::Object => (SelfType.clone(), None),
             Side::Subject => {
                 let Object = args
                     .object
@@ -150,7 +154,7 @@ impl Mapping {
                                 .unwrap_or_else(|| pqs! { ident.span() => "{}Optional" }),
                         )
                     })
-                    .format(ident)?;
+                    .format(ident, &SelfType)?;
                 let (Object, borrow) = match Object {
                     Type::Reference(Reference) => {
                         if let Some(mutable) = Reference.mutability {
@@ -236,6 +240,7 @@ impl Mapping {
                 krate,
                 ownership: &ownership,
                 binder: &hidden.binder,
+                SelfType,
                 upgradable,
                 has_default: args.default.is_some(),
                 side,
@@ -341,8 +346,8 @@ impl Mapping {
                 let derive = q! { #[derive(#krate::__private::Helper)] };
                 match side {
                     Side::Object => q! { #derive #item },
-                    Side::Subject if generated => q! { #derive #input #item },
-                    Side::Subject => q! { #derive #input },
+                    Side::Subject if generated => q! { #derive #declared #item },
+                    Side::Subject => q! { #derive #declared },
                 }
             },
             // The generated code accesses every field. If one is deprecated, it needs

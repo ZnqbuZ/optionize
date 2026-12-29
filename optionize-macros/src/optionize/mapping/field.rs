@@ -1,6 +1,6 @@
 use darling::FromAttributes;
 use darling::util::Override;
-use proc_macro2::{Ident, Span};
+use proc_macro2::{Ident, Span, TokenStream};
 use quote::format_ident;
 use syn::spanned::Spanned;
 use syn::{Error, Expr, Field, Index, Lifetime, Member, Result, Type};
@@ -8,7 +8,7 @@ use syn::{Error, Expr, Field, Index, Lifetime, Member, Result, Type};
 use super::{Ownership, Side, Sides, Traits};
 use crate::optionize::args::{FieldArgs, KeyedValue, TypeArg};
 use crate::optionize::common::{Bounded, Crate, ToStringExt, is_own, pqs};
-use crate::optionize::utils::{contains, format, is_lifetime, located_at, span};
+use crate::optionize::utils::{contains, format, is_lifetime, located_at, replace_self, span};
 
 /// A field of the subject, with everything that is necessary to generate code for it.
 pub struct FieldIr {
@@ -105,6 +105,8 @@ pub struct Context<'c> {
     pub ownership: &'c Ownership,
     /// See [`Hidden::binder`](super::Hidden::binder).
     pub binder: &'c Lifetime,
+    /// The type of the annotated struct, which replaces `Self`.
+    pub SelfType: TokenStream,
     /// Whether the object implements `Upgrade`, which it does unless there is `partial`.
     pub upgradable: bool,
     /// Whether the struct has the option `default`.
@@ -204,7 +206,8 @@ impl FieldIr {
         } = context.side.place(
             Declared.clone(),
             match Nest.as_ref().or(Converted.as_ref()) {
-                Some(Written) => Written.clone(),
+                // `Self` has already been replaced in the struct, but not inside of strings.
+                Some(Written) => replace_self(Written, &context.SelfType)?,
                 None => Declared,
             },
         );
