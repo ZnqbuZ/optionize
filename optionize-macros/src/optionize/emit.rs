@@ -4,10 +4,10 @@
 //! The generated code names its locals (`self`, `subject`, `errors`, ...) with
 //! the mixed-site spans of `q!`, which keeps them apart from the user's tokens.
 
-mod convert;
 mod merge;
 mod patch;
-mod schema;
+mod retain;
+mod upgrade;
 
 use darling::util::Override;
 use proc_macro2::{Span, TokenStream};
