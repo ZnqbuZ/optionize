@@ -19,6 +19,24 @@ use super::mapping::{Mapping, Ownership, Value};
 use super::utils::span;
 use field::FieldView;
 
+/// Returns the where clause of `generics` with the additional `bounds`. No bound is repeated.
+fn where_clause(
+    generics: &Generics,
+    bounds: impl IntoIterator<Item = WherePredicate>,
+) -> WhereClause {
+    let mut where_clause = generics.where_clause.clone().unwrap_or(WhereClause {
+        where_token: Default::default(),
+        predicates: Punctuated::new(),
+    });
+    let predicates = &mut where_clause.predicates;
+    for bound in bounds {
+        if !predicates.iter().any(|known| *known == bound) {
+            predicates.push(bound);
+        }
+    }
+    where_clause
+}
+
 impl Mapping {
     /// Generates the declarations of the structs, and all implementations. The latter are in a
     /// `const _: () = { .. };`, so that the hidden structs for `TryPatch` and `Schema` are not
@@ -55,52 +73,11 @@ impl Mapping {
     ) -> TokenStream {
         span!(self.span);
         let (impl_generics, _, _) = generics.split_for_impl();
-        let where_clause = self.where_clause(generics, bounds);
+        let where_clause = where_clause(generics, bounds);
         q! {
             #[automatically_derived]
             impl #impl_generics #header #where_clause { #body }
         }
-    }
-
-    /// Returns the where clause of `generics` with the bounds that all implementations have, and
-    /// the additional `bounds`. No bound is repeated.
-    fn where_clause(
-        &self,
-        generics: &Generics,
-        bounds: impl IntoIterator<Item = WherePredicate>,
-    ) -> WhereClause {
-        let common = self.managed().flat_map(|field| {
-            span!(field.span);
-            let (krate, Type) = (&self.krate, &field.Type);
-            match &field.managed.value {
-                Value::Nested(Nest) => vec![
-                    pq! { #Nest: #krate::Schema<#Type> },
-                    pq! { #Nest: #krate::Optionize<#Type> },
-                    pq! { #Nest: #krate::Merge<#Type> },
-                ],
-                Value::Converted(conversion) => {
-                    let mut bounds = conversion.downgrade.bounds.clone();
-                    // Only patching and upgrading require `TryFrom`, and `Clone` for a borrowed
-                    // object, which is the second bound. See `upgrade_bounds`.
-                    if !conversion.fallible {
-                        bounds.extend(conversion.upgrade.bounds.first().cloned());
-                    }
-                    bounds
-                }
-                Value::Plain => Vec::new(),
-            }
-        });
-        let mut where_clause = generics.where_clause.clone().unwrap_or(WhereClause {
-            where_token: Default::default(),
-            predicates: Punctuated::new(),
-        });
-        let predicates = &mut where_clause.predicates;
-        for bound in common.chain(bounds) {
-            if !predicates.iter().any(|known| *known == bound) {
-                predicates.push(bound);
-            }
-        }
-        where_clause
     }
 
     /// Returns all fields that are not skipped.

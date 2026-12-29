@@ -1,5 +1,6 @@
 use proc_macro2::TokenStream;
 
+use crate::optionize::common::pqs;
 use crate::optionize::mapping::{Mapping, Types};
 use crate::optionize::utils::span;
 
@@ -43,7 +44,11 @@ impl Mapping {
         self.implement(
             &self.params.base,
             q! { #krate::Merge<#Subject> for #Object },
-            [],
+            self.managed().filter_map(|field| {
+                let Nest = field.managed.nest()?;
+                let (Type, span) = (&field.Type, field.span);
+                Some(pqs! { span => #Nest: #krate::Merge<#Type> })
+            }),
             q! {
                 #[inline]
                 fn merge(&mut self, other: Self) { #(#fields)* }

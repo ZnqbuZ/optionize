@@ -1,6 +1,6 @@
 use proc_macro2::TokenStream;
 
-use super::FieldView;
+use super::{FieldView, where_clause};
 use crate::optionize::common::pqs;
 use crate::optionize::mapping::{Mapping, Types, Value};
 use crate::optionize::utils::span;
@@ -144,7 +144,7 @@ impl Mapping {
         let (impl_generics, type_generics, _) = self.params.source.split_for_impl();
 
         let declaration = {
-            let where_clause = self.where_clause(&self.params.source, bounds.clone());
+            let where_clause = where_clause(&self.params.source, bounds.clone());
             q! {
                 // A tuple would not work here. `Staged` is a public type, and the compiler does
                 // not allow private types in it, but the type of a field may be private. A

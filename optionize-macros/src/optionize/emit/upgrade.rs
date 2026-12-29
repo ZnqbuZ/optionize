@@ -1,6 +1,6 @@
 use proc_macro2::TokenStream;
 
-use crate::optionize::common::qs;
+use crate::optionize::common::{pqs, qs};
 use crate::optionize::mapping::{DefaultValue, Mapping, Types, Value};
 use crate::optionize::utils::{call, span};
 
@@ -269,7 +269,16 @@ impl Mapping {
         self.implement(
             &self.params.base,
             q! { #krate::Optionize<#Subject> for #Object },
-            [],
+            self.managed().flat_map(|field| {
+                let (Type, span) = (&field.Type, field.span);
+                match &field.managed.value {
+                    Value::Nested(Nest) => {
+                        vec![pqs! { span => #Nest: #krate::Optionize<#Type> }]
+                    }
+                    Value::Converted(conversion) => conversion.downgrade.bounds.clone(),
+                    Value::Plain => Vec::new(),
+                }
+            }),
             {
                 let marker = &self.marker;
                 q! {

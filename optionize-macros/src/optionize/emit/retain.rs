@@ -1,5 +1,7 @@
 use proc_macro2::TokenStream;
+use syn::WherePredicate;
 
+use super::where_clause;
 use crate::optionize::common::pqs;
 use crate::optionize::mapping::{Managed, Mapping, Side, Types, Value};
 use crate::optionize::utils::span;
@@ -61,7 +63,7 @@ impl Mapping {
             // The bounds that are necessary to compare the fields. They have a `for<'v>`, so
             // that it is no error if a type cannot be compared. The object then just does not
             // implement `Retain`. See `Hidden::binder`.
-            self.managed().filter_map(|field| {
+            self.schema_bounds().chain(self.managed().filter_map(|field| {
                 let (Type, index, span) = (&field.Type, field.traits.index, field.span);
                 match &field.managed.value {
                     Value::Plain => Some(pqs! { span => for<#binder> #Type: #krate::__private::field::PartialEq<#index> }),
@@ -70,7 +72,7 @@ impl Mapping {
                     }
                     Value::Converted(_) => None,
                 }
-            }),
+            })),
             q! {
                 #[inline]
                 fn retain_view<#binder>(&mut self, baseline: #View #type_generics) -> bool
@@ -153,7 +155,7 @@ impl Mapping {
         } = &self.types;
         let (impl_generics, type_generics, _) = self.params.view.split_for_impl();
         let declaration = {
-            let where_clause = self.where_clause(&self.params.view, []);
+            let where_clause = where_clause(&self.params.view, self.schema_bounds());
             let locals = self.fields.iter().map(|field| &field.local);
             q! {
                 // `View` is a public type, and the compiler does not allow private types in it,
@@ -194,7 +196,7 @@ impl Mapping {
             self.implement(
                 &self.params.base,
                 q! { #krate::Schema<#Subject, #Object> for #Owner },
-                bounds,
+                self.schema_bounds().chain(bounds),
                 q! {
                     type View<#binder> = #View #type_generics
                     where #Subject: #binder, #Object: #binder;
@@ -207,5 +209,14 @@ impl Mapping {
             )
         });
         q! { #declaration #(#implementations)* }
+    }
+
+    /// Returns the bounds of [`View`](crate::optionize::mapping::Hidden::View). It contains the
+    /// view of every nested object.
+    fn schema_bounds(&self) -> impl Iterator<Item = WherePredicate> {
+        self.managed().filter_map(|field| {
+            let (krate, Type, Nest) = (&self.krate, &field.Type, field.managed.nest()?);
+            Some(pqs! { field.span => #Nest: #krate::Schema<#Type> })
+        })
     }
 }
