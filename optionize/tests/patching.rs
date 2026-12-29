@@ -1,4 +1,7 @@
-use optionize::{Downgrade, Load, Merge, Patch, TryPatch, optionized};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use optionize::{Downgrade, Load, Merge, Patch, TryLoad, TryPatch, optionized};
 
 #[optionized]
 #[derive(Debug, PartialEq, Clone)]
@@ -154,7 +157,7 @@ impl TryPatch<Plain> for Parsed {
     }
 }
 
-impl Load<Parsed> for Plain {}
+impl TryLoad<Parsed> for Plain {}
 
 #[test]
 fn a_failed_stage_leaves_the_subject_unchanged() {
@@ -178,6 +181,36 @@ fn a_failed_stage_leaves_the_subject_unchanged() {
     .try_patch(&mut subject)
     .unwrap();
     assert_eq!((subject.name.as_str(), subject.port), ("edge", 8080));
+}
+
+#[test]
+fn load_does_not_hide_the_method_of_another_type() {
+    let value = Arc::new(AtomicU32::new(7));
+    assert_eq!(value.load(Ordering::Relaxed), 7);
+}
+
+#[test]
+fn a_bound_on_the_subject_covers_what_loading_requires() {
+    fn load<Subject: Load<Object>, Object>(subject: &mut Subject, object: Object) {
+        subject.load(object);
+    }
+
+    fn try_load<Subject: TryLoad<Object>, Object>(subject: &mut Subject, object: Object) -> bool {
+        subject.try_load(object).is_ok()
+    }
+
+    let port = |port| EndpointOptional {
+        host: None,
+        port: Some(port),
+    };
+    let mut subject = Endpoint {
+        host: "localhost".into(),
+        port: 80,
+    };
+    load(&mut subject, port(8080));
+    assert_eq!(subject.port, 8080);
+    assert!(try_load(&mut subject, port(9090)));
+    assert_eq!(subject.port, 9090);
 }
 
 #[test]

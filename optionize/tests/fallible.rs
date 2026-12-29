@@ -1,7 +1,7 @@
 use core::net::SocketAddr;
 use core::num::ParseIntError;
 use optionize::{
-    Downgrade, Error, ErrorCollection, FieldInfo, Load, TryPatch, Upgrade, optionized,
+    Downgrade, Error, ErrorCollection, FieldInfo, TryLoad, TryPatch, Upgrade, optionized,
 };
 
 fn parse_port(raw: String) -> Result<u16, ParseIntError> {
@@ -418,7 +418,7 @@ mod private {
     }
 
     pub fn load(raw: &str) -> Result<u16, optionize::ErrorCollection> {
-        use optionize::Load;
+        use optionize::TryLoad;
         let mut config = Config { secret: Secret(0) };
         config.try_load(ConfigOptional {
             secret: Some(raw.into()),

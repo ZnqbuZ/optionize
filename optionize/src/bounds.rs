@@ -1,4 +1,4 @@
-//! A trait that makes a statement about two types, for use in bounds.
+//! Traits that make a statement about two types, for use in bounds.
 
 mod sealed {
     pub trait Sealed<T> {
@@ -44,3 +44,28 @@ mod sealed {
 pub trait Same<T>: sealed::Sealed<T, Type = T> {}
 
 impl<T> Same<T> for T {}
+
+/// `<Any as Is<T>>::Type` is always the type `T`, whatever `Any` is.
+///
+/// It is used to put a bound on a parameter of a trait. An example is
+/// [`TryLoad`](crate::TryLoad), which requires that `Object` implements `TryPatch<Self>`. With
+/// `trait TryLoad<Object> where Object: TryPatch<Self>`, a generic function with the bound
+/// `Subject: TryLoad<Object>` would not compile until it repeats the bound
+/// `Object: TryPatch<Subject>`. The compiler only knows without repetition what a trait
+/// requires of `Self` (its supertraits) and of associated types. So the trait is declared with
+/// two supertraits instead:
+///
+/// - `Is<Object, Type = Object>` tells the compiler that `Type` is `Object`.
+/// - `Is<Object, Type: TryPatch<Self>>` is the actual bound. It is about an associated type, so
+///   it need not be repeated.
+///
+/// It is not sealed like [`Same`], because nobody else can implement it anyway: the
+/// implementation below is for all types, and any other would conflict with it.
+#[doc(hidden)]
+pub trait Is<T> {
+    type Type;
+}
+
+impl<Any: ?Sized, T> Is<T> for Any {
+    type Type = T;
+}

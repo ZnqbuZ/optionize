@@ -47,7 +47,7 @@ impl Mapping {
             self.merge(),
             self.try_patch(),
             self.patch(),
-            self.load(),
+            self.try_load(),
             self.retain(),
             self.baseline(),
             self.upgrade(),

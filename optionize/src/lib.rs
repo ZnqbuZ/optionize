@@ -25,7 +25,8 @@
 //! Import the traits for the operations you use. On objects, [`Merge`] provides `merge`
 //! and `is_empty`, [`Retain`] provides `retain`, [`Patch`] provides `patch`, [`TryPatch`]
 //! provides `try_patch`, and [`Upgrade`] provides `validate` and `upgrade`. On subjects,
-//! [`Load`] provides `load` and `try_load`, and [`Downgrade`] provides `downgrade`.
+//! [`Load`] provides `load`, [`TryLoad`] provides `try_load`, and [`Downgrade`] provides
+//! `downgrade`.
 //!
 //! ```rust
 //! use optionize::{optionized, Load, Downgrade, Upgrade, Merge, Patch, TryPatch};
@@ -663,7 +664,7 @@
 //!
 //! ```rust
 //! use core::net::SocketAddr;
-//! use optionize::{optionized, Error, Load, Downgrade, Upgrade};
+//! use optionize::{optionized, Error, TryLoad, Downgrade, Upgrade};
 //!
 //! #[optionized]
 //! #[derive(Debug)]
@@ -692,7 +693,7 @@
 //!
 //! A fallible object cannot be loaded infallibly:
 //!
-//! ```compile_fail,E0277
+//! ```compile_fail,E0599
 //! use optionize::{optionized, Load, Downgrade};
 //! #[optionized]
 //! struct Config {
@@ -709,7 +710,7 @@
 //! [`Error::Nested`] of its field. The subject is only changed after all objects in the tree
 //! have been staged successfully.
 //!
-//! ```compile_fail,E0277
+//! ```compile_fail,E0599
 //! use optionize::{optionized, Load, Downgrade};
 //! #[optionized]
 //! struct Child {
@@ -726,7 +727,7 @@
 //! ```
 //!
 //! ```rust
-//! use optionize::{optionized, Load, Downgrade};
+//! use optionize::{optionized, TryLoad, Downgrade};
 //! #[optionized]
 //! struct Child {
 //!     #[optionize(as = i64, with(try_from, into = i64::from))]
@@ -836,7 +837,7 @@
 //! and upgrade-default rules apply. `subject` cannot be combined with `object`,
 //! struct-level `name`, or struct-level `attrs`. The implementations are the same: the
 //! object gets [`Merge`], [`TryPatch`], [`Patch`], [`Upgrade`], and [`Retain`], and the
-//! subject gets [`Load`], [`Downgrade`], and [`Baseline`].
+//! subject gets [`TryLoad`], [`Load`], [`Downgrade`], and [`Baseline`].
 //!
 //! ## Borrowed objects
 //!
@@ -852,7 +853,7 @@
 //! operations on a reference, or pass one to `load` and `try_load`:
 //!
 //! ```rust
-//! use optionize::{optionized, Load, Downgrade, Upgrade};
+//! use optionize::{optionized, TryLoad, Downgrade, Upgrade};
 //!
 //! #[optionized]
 //! #[optionize(name = "&{}Raw")]
@@ -890,8 +891,8 @@
 //!   `TryPatch<Child>`, and, for the parent's `Patch`, `Patch<Child>`.
 //! - `default(function)` keeps the signature `fn(&Object) -> Value`, taking the owned
 //!   struct, not a reference to the reference.
-//! - The subject implements `Load<&Object>`. If you implement [`TryPatch`] for the owned
-//!   object yourself, add `impl Load<Object> for Subject {}` to load it by value.
+//! - The subject implements `TryLoad<&Object>`. If you implement [`TryPatch`] for the owned
+//!   object yourself, add `impl TryLoad<Object> for Subject {}` to load it by value.
 //!
 //! ```compile_fail,E0277
 //! use optionize::optionized;
@@ -1311,7 +1312,7 @@ mod upgrade;
 pub use bounds::Same;
 pub use error::{Error, ErrorCollection, FieldInfo, TypeInfo};
 pub use merge::Merge;
-pub use patch::{Load, Patch, TryPatch};
+pub use patch::{Load, Patch, TryLoad, TryPatch};
 pub use retain::{Baseline, Retain};
 pub use upgrade::{Downgrade, Upgrade};
 

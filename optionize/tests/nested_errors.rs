@@ -1,4 +1,4 @@
-use optionize::{Downgrade, Error, Load, Merge, Patch, TryPatch, Upgrade, optionized};
+use optionize::{Downgrade, Error, Merge, Patch, TryLoad, TryPatch, Upgrade, optionized};
 
 struct Object<'o>(&'o str);
 

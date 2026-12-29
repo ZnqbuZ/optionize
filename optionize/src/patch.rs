@@ -1,3 +1,4 @@
+use crate::bounds::Is;
 use core::error::Error;
 
 /// Patches a subject in two steps, so that a patch that fails leaves the subject unchanged.
@@ -89,30 +90,48 @@ pub trait Patch<Subject>: TryPatch<Subject> {
 // types would conflict with the generated code (E0119): the macro cannot see whether a nested
 // object implements `Patch`, so it has to generate both traits for the parent.
 
-/// Does the same as [`Patch`] and [`TryPatch`], but is called on the subject:
-/// `subject.load(object)` instead of `object.patch(&mut subject)`.
+/// Does the same as [`TryPatch`], but is called on the subject: `subject.try_load(object)`
+/// instead of `object.try_patch(&mut subject)`.
 ///
 /// [`Downgrade`](crate::Downgrade) goes in the opposite direction and turns a subject into an
 /// object.
 ///
-/// The macro implements this trait for every subject. Each method only requires the trait that
-/// it uses, so an object that does not implement [`Patch`] still works with
-/// [`try_load`](Self::try_load).
-pub trait Load<Object>: Sized {
-    /// Patches `self` with `object`. See [`patch`](Patch::patch).
-    fn load(&mut self, object: Object)
-    where
-        Object: Patch<Self>,
-    {
-        object.patch(self);
-    }
-
+/// The macro implements this trait for every subject. If you implement [`TryPatch`] yourself,
+/// add an empty implementation of this trait for the subject. There is no implementation for
+/// all types at once, because each implementation tells the compiler which objects a subject
+/// has. If there is only one, a call infers it:
+///
+/// ```rust
+/// use optionize::{optionized, TryLoad};
+///
+/// #[optionized]
+/// #[optionize(attrs(derive(serde::Deserialize)))]
+/// struct Config { port: u16 }
+///
+/// let mut config = Config { port: 80 };
+/// // `from_str` can return any type. The compiler infers that it is `ConfigOptional` here.
+/// config.try_load(serde_json::from_str(r#"{ "port": 8080 }"#).unwrap()).unwrap();
+/// assert_eq!(config.port, 8080);
+/// ```
+pub trait TryLoad<Object>:
+    Is<Object, Type = Object> + Is<Object, Type: TryPatch<Self>> + Sized
+{
     /// Patches `self` with `object`, or returns the errors and leaves it unchanged. See
     /// [`try_patch`](TryPatch::try_patch).
-    fn try_load(&mut self, object: Object) -> Result<(), <Object as TryPatch<Self>>::PatchErrors>
-    where
-        Object: TryPatch<Self>,
-    {
+    fn try_load(&mut self, object: Object) -> Result<(), <Object as TryPatch<Self>>::PatchErrors> {
         object.try_patch(self)
     }
 }
+
+/// Does the same as [`Patch`], but is called on the subject: `subject.load(object)` instead of
+/// `object.patch(&mut subject)`.
+///
+/// It is implemented for every subject with [`TryLoad`] whose object implements [`Patch`].
+pub trait Load<Object>: TryLoad<Object> + Is<Object, Type: Patch<Self>> {
+    /// Patches `self` with `object`. See [`patch`](Patch::patch).
+    fn load(&mut self, object: Object) {
+        object.patch(self);
+    }
+}
+
+impl<Subject: TryLoad<Object>, Object: Patch<Subject>> Load<Object> for Subject {}

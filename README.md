@@ -95,7 +95,7 @@ rename it to `ConfigPatch` with `#[optionize(name = "{}Patch")]`.
 | Check completeness | `patch.validate()` | Borrow the patch and collect missing fields and nested failures. |
 | Build a complete value | `patch.upgrade()` | Consume the patch and return a value or structured errors. |
 
-Import the traits of the methods that you call: `Load` for `load` and `try_load`,
+Import the traits of the methods that you call: `Load` for `load`, `TryLoad` for `try_load`,
 `Downgrade` for `downgrade`, `Merge` for `merge` and `is_empty`, `Retain` for `retain`,
 and `Upgrade` for `validate` and `upgrade`. `Patch` and `TryPatch` provide
 `patch(&mut config)` and `try_patch(&mut config)` on the patch.

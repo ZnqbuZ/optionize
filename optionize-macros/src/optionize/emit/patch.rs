@@ -200,7 +200,7 @@ impl Mapping {
         )
     }
 
-    pub fn load(&self) -> TokenStream {
+    pub fn try_load(&self) -> TokenStream {
         span!(self.span);
         let krate = &self.krate;
         let Types {
@@ -208,8 +208,8 @@ impl Mapping {
         } = &self.types;
         self.implement(
             &self.params.source,
-            q! { #krate::Load<#Source> for #Subject },
-            [],
+            q! { #krate::TryLoad<#Source> for #Subject },
+            self.stage_bounds(),
             TokenStream::new(),
         )
     }

@@ -1,6 +1,8 @@
 use core::net::SocketAddr;
 use core::num::ParseIntError;
-use optionize::{Downgrade, Error, FieldInfo, Load, Merge, Patch, TryPatch, Upgrade, optionized};
+use optionize::{
+    Downgrade, Error, FieldInfo, Load, Merge, Patch, TryLoad, TryPatch, Upgrade, optionized,
+};
 
 // The conversion receives `&String`, the type of the raw field.
 #[allow(clippy::ptr_arg)]
