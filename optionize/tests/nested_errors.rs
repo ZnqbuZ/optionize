@@ -144,6 +144,52 @@ fn nested_upgrade_failures_are_errors_not_panics() {
     assert!(errors.to_string().starts_with("Failed with 2 error(s):"));
 }
 
+#[test]
+fn paths_lead_through_renamed_fields_to_the_cause() {
+    #[optionized]
+    struct Leaf {
+        #[optionize(name = "{}_text", as = String, with(try_from = |raw: String| raw.parse::<u16>()))]
+        port: u16,
+        host: String,
+    }
+
+    #[optionized]
+    struct Branch<'p>(
+        #[optionize(nest)] Leaf,
+        #[optionize(nest = "Object<'p>")] &'p str,
+    );
+
+    #[optionized]
+    struct Root<'p> {
+        #[optionize(name = "child", nest)]
+        branch: Branch<'p>,
+    }
+
+    let root = |port: &str, host: Option<&str>, text| RootOptional {
+        child: Some(BranchOptional(
+            Some(LeafOptional {
+                port_text: Some(port.into()),
+                host: host.map(Into::into),
+            }),
+            Some(Object(text)),
+        )),
+    };
+    let paths = |errors: optionize::ErrorCollection| {
+        let paths = errors.iter().map(|error| error.path().to_string());
+        paths.collect::<Vec<_>>()
+    };
+    let missing = root("x", None, "").upgrade().err().unwrap();
+    assert_eq!(paths(missing), ["child.0.host"]);
+
+    let failed = root("x", Some(""), "?").upgrade().err().unwrap();
+    // The path also contains the names of the fields in the subject.
+    let subject = failed[0].path().map(|field| field.subject);
+    assert_eq!(subject.collect::<Vec<_>>(), ["branch", "0", "port"]);
+    // If a nested object uses its own error type, the path ends at the field that contains this
+    // object.
+    assert_eq!(paths(failed), ["child.0.port_text", "child.1"]);
+}
+
 /// Fails to patch and to upgrade without reporting any error.
 struct Silent;
 

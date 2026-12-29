@@ -1181,6 +1181,9 @@
 //! })));
 //! let nested = errors.iter().find(|error| matches!(error.kind, ErrorKind::Nested(_))).unwrap();
 //! assert!(std::error::Error::source(nested).is_some());
+//! // A path leads through nested errors to the field that failed.
+//! let paths = errors.iter().map(|error| error.path().to_string()).collect::<Vec<_>>();
+//! assert_eq!(paths, ["label", "endpoint.port"]);
 //! // Display groups errors by mapping; iteration permits structured reporting.
 //! assert!(errors.to_string().contains("Missing required field"));
 //!
@@ -1198,7 +1201,9 @@
 //! Each error identifies the subject/object mapping through [`TypeInfo`] and the
 //! field through [`FieldInfo`], which has its names in the subject and in the object. Its
 //! [`ErrorKind`] says why the field failed. A nested error wraps an individual child error accessible through
-//! [`core::error::Error::source`].
+//! [`core::error::Error::source`]. [`Error::path`] follows these down to the field that
+//! failed, and displays the names used in the patch, which suits messages about
+//! configuration files.
 //!
 //! ## Crate paths
 //!
@@ -1355,7 +1360,7 @@ mod types;
 mod upgrade;
 
 pub use bounds::Same;
-pub use error::{Error, ErrorCollection, ErrorKind, FieldInfo, TypeInfo};
+pub use error::{Error, ErrorCollection, ErrorKind, FieldInfo, FieldPath, TypeInfo};
 pub use merge::Merge;
 pub use patch::{Load, Patch, TryLoad, TryPatch};
 pub use retain::{Baseline, Retain};

@@ -93,6 +93,26 @@ impl Display for ErrorKind {
     }
 }
 
+impl Error {
+    /// The path to the field that failed: the fields that contain it, from the outside to the
+    /// inside, and then the field itself.
+    ///
+    /// ```rust
+    /// use optionize::{optionized, Upgrade};
+    /// #[optionized]
+    /// struct Tls { cert: String }
+    /// #[optionized]
+    /// struct Server { #[optionize(nest)] tls: Tls }
+    ///
+    /// let patch = ServerOptional { tls: Some(TlsOptional { cert: None }) };
+    /// let errors = patch.validate().unwrap_err();
+    /// assert_eq!(errors[0].path().to_string(), "tls.cert");
+    /// ```
+    pub const fn path(&self) -> FieldPath<'_> {
+        FieldPath { next: Some(self) }
+    }
+}
+
 impl Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self { ty, field, kind } = self;
@@ -106,6 +126,42 @@ impl core::error::Error for Error {
             ErrorKind::Nested(source) | ErrorKind::Convert(source) => Some(&**source),
             ErrorKind::Missing => None,
         }
+    }
+}
+
+/// The path to a field that failed, as returned by [`Error::path`]. It is an iterator over the
+/// fields, which begins with the outermost one.
+///
+/// [`Display`] writes the names of the fields in the object, joined by dots. If a nested object
+/// uses another error type than [`Error`], the path ends at the field that contains this
+/// object.
+#[derive(Debug, Clone)]
+pub struct FieldPath<'e> {
+    next: Option<&'e Error>,
+}
+
+impl<'e> Iterator for FieldPath<'e> {
+    type Item = &'e FieldInfo;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let error = self.next?;
+        self.next = match &error.kind {
+            ErrorKind::Nested(source) => source.downcast_ref(),
+            ErrorKind::Missing | ErrorKind::Convert(_) => None,
+        };
+        Some(&error.field)
+    }
+}
+
+impl Display for FieldPath<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (index, field) in self.clone().enumerate() {
+            if index > 0 {
+                f.write_str(".")?;
+            }
+            f.write_str(field.object)?;
+        }
+        Ok(())
     }
 }
 
