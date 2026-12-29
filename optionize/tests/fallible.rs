@@ -290,14 +290,6 @@ fn a_fallible_nest_applies_every_level_on_success() {
 
 #[test]
 fn every_kind_of_error_can_be_matched_without_a_wildcard() {
-    fn kind(error: &Error) -> &'static str {
-        match error {
-            Error::Missing { .. } => "missing",
-            Error::Nested { .. } => "nested",
-            Error::Convert { .. } => "convert",
-        }
-    }
-
     let child = |port: Option<&str>| ChildOptional {
         label: Some("child".into()),
         port: port.map(Into::into),
@@ -310,7 +302,11 @@ fn every_kind_of_error_can_be_matched_without_a_wildcard() {
     }
     .upgrade()
     .unwrap_err();
-    let kinds = [missing, convert, nested].map(|errors| kind(&errors[0]));
+    let kinds = [missing, convert, nested].map(|errors| match errors[0] {
+        Error::Missing { .. } => "missing",
+        Error::Nested { .. } => "nested",
+        Error::Convert { .. } => "convert",
+    });
     assert_eq!(kinds, ["missing", "convert", "nested"]);
 }
 

@@ -81,19 +81,6 @@ impl Error {
             Self::Convert { .. } => "Failed to convert field",
         }
     }
-
-    fn format(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "\n    - {}: {}", self.description(), self.field())?;
-        // The cause is the last source; nested objects add one level each.
-        let mut source = self.source();
-        let mut indent = 6;
-        while let Some(error) = source {
-            write!(f, "\n{:indent$}- {error}", "")?;
-            source = error.source();
-            indent += 2;
-        }
-        Ok(())
-    }
 }
 
 impl Display for Error {
@@ -204,7 +191,15 @@ impl Display for ErrorCollection {
         for ty in self.errors.iter().map(Error::ty).collect::<BTreeSet<_>>() {
             write!(f, "\n  {}", ty)?;
             for error in self.errors.iter().filter(|error| error.ty() == ty) {
-                error.format(f)?;
+                write!(f, "\n    - {}: {}", error.description(), error.field())?;
+                // The cause is the last source; nested objects add one level each.
+                let mut source = error.source();
+                let mut indent = 6;
+                while let Some(error) = source {
+                    write!(f, "\n{:indent$}- {error}", "")?;
+                    source = error.source();
+                    indent += 2;
+                }
             }
         }
 
