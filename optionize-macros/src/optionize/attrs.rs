@@ -5,7 +5,7 @@ use syn::spanned::Spanned;
 use syn::token::{Bracket, Pound};
 use syn::{AttrStyle, Attribute, Lit, Meta, Path, Token};
 
-use super::utils::is_optionize;
+use super::common::is_own;
 
 #[derive(Debug)]
 enum Item {
@@ -119,7 +119,7 @@ impl Attributes {
             }
         }
         attrs.retain(|attr| {
-            !is_optionize(attr)
+            !is_own(attr)
                 && (all || include.contains(attr.path()))
                 && !exclude.contains(attr.path())
         });

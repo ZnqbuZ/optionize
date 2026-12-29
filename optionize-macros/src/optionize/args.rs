@@ -1,46 +1,18 @@
 use darling::util::{Flag, Override};
 use darling::{Error, FromAttributes, FromMeta, Result};
-use proc_macro_crate::{FoundCrate, crate_name};
 use proc_macro2::{Ident, Span, TokenStream};
-use quote::{ToTokens, format_ident};
+use quote::ToTokens;
 use std::ops::Deref;
 use syn::parse::{Parse, ParseStream};
 use syn::spanned::Spanned;
 use syn::{
-    Expr, ExprClosure, ExprLit, ExprPath, Lifetime, Lit, LitStr, Meta, Path, Token, Type, TypePath,
-    parse_quote, parse2,
+    Expr, ExprClosure, ExprLit, ExprPath, Lifetime, Lit, LitStr, Meta, Token, Type, TypePath,
+    parse2,
 };
 
 use super::attrs::Attributes;
+use super::common::Crate;
 use super::utils::format;
-
-#[derive(Debug, Clone, FromMeta)]
-#[darling(default)]
-pub(super) struct Crate(Path);
-
-impl Crate {
-    pub(super) fn infer() -> Self {
-        match crate_name("optionize") {
-            Ok(FoundCrate::Name(name)) => {
-                let name = format_ident!("{}", name);
-                Self(parse_quote! { ::#name })
-            }
-            _ => Default::default(),
-        }
-    }
-}
-
-impl Default for Crate {
-    fn default() -> Self {
-        Self(parse_quote! { ::optionize })
-    }
-}
-
-impl ToTokens for Crate {
-    fn to_tokens(&self, tokens: &mut TokenStream) {
-        self.0.to_tokens(tokens);
-    }
-}
 
 /// A value with the span of the key that introduced it: `default` in
 /// `default = ...`, or `marked` in `marked(...)`.

@@ -8,8 +8,9 @@ use syn::spanned::Spanned;
 use syn::token::Comma;
 use syn::{Field, Index, Member, Type, Visibility, WherePredicate};
 
-use super::args::{Crate, FieldArgs, FunctionArg, Keyed, TypeArg, WithArgs};
-use super::utils::{format, is_optionize, name, span};
+use super::args::{FieldArgs, FunctionArg, Keyed, TypeArg, WithArgs};
+use super::common::{Crate, ToStringExt as _, is_own};
+use super::utils::{format, span};
 
 /// One value for each side of the mapping.
 pub(super) struct Sides<T> {
@@ -192,8 +193,8 @@ impl FieldIr {
 
     /// The `FieldInfo` naming the field in the errors it causes.
     pub(super) fn info(&self, krate: &Crate) -> TokenStream {
-        let subject = name(&self.member.subject);
-        let object = name(&self.member.object);
+        let subject = self.member.subject.to_string();
+        let object = self.member.object.to_string();
         span!(self.span);
         if subject == object {
             q! { #krate::FieldInfo::Identical(#subject) }
@@ -266,7 +267,7 @@ impl FieldIr {
             field
                 .attrs
                 .iter()
-                .filter(|attr| is_optionize(attr))
+                .filter(|attr| is_own(attr))
                 .map(|attr| attr.bracket_token.span.span())
                 .reduce(|span, other| span.join(other).unwrap_or(span))
                 .unwrap_or(span)
@@ -367,7 +368,11 @@ impl FieldIr {
         };
 
         Ok(Self {
-            local: format_ident!("v_{}", name(&member.subject), span = Span::mixed_site()),
+            local: format_ident!(
+                "v_{}",
+                member.subject.to_string(),
+                span = Span::mixed_site()
+            ),
             ty,
             member,
             kind,

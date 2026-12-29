@@ -18,7 +18,7 @@ use std::fs;
 use std::path::PathBuf;
 use syn::{Expr, Item, Stmt};
 
-use super::super::args::Crate;
+use super::super::common::Crate;
 use super::super::parse;
 
 fn render(input: TokenStream) -> String {

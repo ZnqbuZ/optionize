@@ -1,8 +1,9 @@
 use proc_macro2::TokenStream;
 
+use super::super::common::pqs;
 use super::super::field::{Conversion, FieldIr, Managed, Value};
 use super::super::mapping::Types;
-use super::super::utils::{pqs, span};
+use super::super::utils::span;
 use super::{Load, Patch, TryPatch};
 
 impl Load<'_> {

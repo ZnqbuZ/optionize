@@ -14,9 +14,10 @@ use syn::{
     Member, PathArguments, Type, TypePath, WhereClause, WherePredicate, parse_quote, parse2,
 };
 
-use super::args::{Borrowed, Crate, FieldArgs, FunctionArg, Keyed, MarkedArgs, StructArgs};
+use super::args::{Borrowed, FieldArgs, FunctionArg, Keyed, MarkedArgs, StructArgs};
+use super::common::{Crate, pqs, qs};
 use super::field::{Direction, FieldIr, Options};
-use super::utils::{format, is_deprecated, pqs, qs, span};
+use super::utils::{format, is_deprecated, span};
 
 /// Everything the impls are emitted from, built once by [`Mapping::new`].
 pub(super) struct Mapping {

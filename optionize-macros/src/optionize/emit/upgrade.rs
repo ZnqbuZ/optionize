@@ -2,9 +2,10 @@ use darling::util::Override;
 use proc_macro2::TokenStream;
 
 use super::super::args::{FunctionArg, Keyed};
+use super::super::common::{pqs, qs};
 use super::super::field::{DefaultRule, FieldIr, Managed, Value};
 use super::super::mapping::Types;
-use super::super::utils::{pqs, qs, span};
+use super::super::utils::span;
 use super::{Downgrade, Failure, Optionize, Upgrade, call};
 
 impl Optionize<'_> {

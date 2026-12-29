@@ -1,8 +1,9 @@
 use proc_macro2::TokenStream;
 
+use super::super::common::{pqs, qs};
 use super::super::field::{FieldIr, Managed, Value};
 use super::super::mapping::{Lifetimes, Types};
-use super::super::utils::{pqs, qs, span};
+use super::super::utils::span;
 use super::{Retain, Schema};
 
 impl Schema<'_> {
