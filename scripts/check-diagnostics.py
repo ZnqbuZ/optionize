@@ -19,7 +19,7 @@ CASES = {
     "attrs_selector": ("attribute selectors accept only a path", "("),
     "attrs_missing_path": ("expected identifier", ","),
     "attrs_separator": ("expected `,`", "derive"),
-    "attrs_literal": ("Unexpected meta-item format `literal`", '"invalid"'),
+    "attrs_literal": ("expected identifier", '"invalid"'),
     "attrs_mapping": ("`attrs` cannot be used when `object` is specified", "attrs"),
     "attrs_generated": ("cannot find derive macro `Missing`", "Missing"),
     "cfg_field": ("`skip` can only be combined with `default`", "skip"),

@@ -1,10 +1,11 @@
 use darling::FromMeta;
 use proc_macro2::Span;
 use std::slice;
-use syn::parse::{Parse, ParseStream, Parser};
+use syn::parse::{Parse, ParseStream};
+use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::token::{Bracket, Pound};
-use syn::{AttrStyle, Attribute, Lit, Meta, Path, Result, Token, parse_quote};
+use syn::{AttrStyle, Attribute, Meta, Path, Result, Token, parse_quote};
 
 use crate::optionize::common::{is_own, lints};
 
@@ -54,38 +55,14 @@ struct AttributeList {
 
 impl FromMeta for AttributeList {
     fn from_meta(meta: &Meta) -> darling::Result<Self> {
-        (match meta {
-            Meta::List(meta) => {
-                let mut errors = darling::Error::accumulator();
-                let attributes = (|input: ParseStream<'_>| {
-                    let mut attributes = Vec::new();
-                    while !input.is_empty() {
-                        if input.peek(Lit) {
-                            errors.push(
-                                darling::Error::unsupported_format("literal")
-                                    .with_span(&input.parse::<Lit>()?),
-                            );
-                        } else {
-                            attributes.push(input.parse()?);
-                        }
-                        if !input.is_empty() {
-                            input.parse::<Token![,]>()?;
-                        }
-                    }
-                    Ok(Self {
-                        items: attributes,
-                        span: meta.span(),
-                    })
-                })
-                .parse2(meta.tokens.clone());
-                errors
-                    .finish_with(attributes)?
-                    .map_err(darling::Error::from)
-            }
-            Meta::Path(_) => Self::from_word(),
-            Meta::NameValue(meta) => Self::from_expr(&meta.value),
+        Ok(Self {
+            items: meta
+                .require_list()?
+                .parse_args_with(Punctuated::<_, Token![,]>::parse_terminated)?
+                .into_iter()
+                .collect(),
+            span: meta.span(),
         })
-        .map_err(|error| error.with_span(meta))
     }
 }
 
@@ -173,6 +150,7 @@ mod tests {
     use darling::ast::NestedMeta;
     use proc_macro2::TokenStream;
     use quote::quote;
+    use syn::parse::Parser;
 
     use super::*;
 
@@ -319,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn attributes_reject_malformed_selectors_and_accumulate_literal_errors() {
+    fn attributes_reject_malformed_lists() {
         for options in [
             quote!(attrs(+)),
             quote!(attrs(-)),
@@ -328,6 +306,10 @@ mod tests {
             quote!(attrs(+doc = "text")),
             quote!(attrs(+doc -derive)),
             quote!(attrs(...)),
+            quote!(attrs("text")),
+            quote!(attrs(doc = "text" derive(Clone))),
+            quote!(attrs),
+            quote!(attrs = doc),
         ] {
             assert!(
                 AttributeArgs::from_list(&NestedMeta::parse_meta_list(options.clone()).unwrap())
@@ -335,15 +317,5 @@ mod tests {
                 "accepted {options}"
             );
         }
-        let errors = AttributeArgs::from_list(
-            &NestedMeta::parse_meta_list(quote!(attrs("first", 2))).unwrap(),
-        )
-        .unwrap_err()
-        .flatten()
-        .into_iter()
-        .map(|error| error.to_string())
-        .collect::<Vec<_>>();
-        assert_eq!(errors.len(), 2);
-        assert!(errors.iter().all(|error| error.contains("literal")));
     }
 }
