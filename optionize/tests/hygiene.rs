@@ -250,3 +250,31 @@ fn generated_names_avoid_those_in_functions() {
     assert_eq!((config.port, config.size), (80, 7));
     assert_eq!(config.downgrade().size, Some(8));
 }
+
+#[test]
+fn generated_names_avoid_those_in_templates() {
+    use optionize::optionized;
+
+    #[optionized]
+    #[optionize(name = "_Subject")]
+    struct Child {
+        port: u16,
+    }
+
+    #[optionized]
+    struct Subject {
+        #[optionize(nest = "_{}")]
+        child: Child,
+        #[optionize(nest = "_{}", default(|_| Child { port: 1 }))]
+        other: Child,
+    }
+
+    let patch = Subject {
+        child: Child { port: 80 },
+        other: Child { port: 81 },
+    }
+    .downgrade();
+    patch.validate().unwrap();
+    let config = patch.upgrade().unwrap();
+    assert_eq!((config.child.port, config.other.port), (80, 81));
+}

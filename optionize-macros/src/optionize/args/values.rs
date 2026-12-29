@@ -97,14 +97,6 @@ impl<Parsed: Parse + ToTokens> TypeArg<Parsed> {
             Self::Direct(Type) => Ok(Type),
         }
     }
-
-    /// Returns the type as it is written, for the options of fields. They do not support `{}`.
-    pub fn parse(self) -> Result<Parsed> {
-        match self {
-            Self::Pattern(pattern) => pattern.parse(),
-            Self::Direct(Type) => Ok(Type),
-        }
-    }
 }
 
 /// The function in `default(function)`, which computes the default from the object.

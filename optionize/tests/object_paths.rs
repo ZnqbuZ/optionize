@@ -237,3 +237,76 @@ fn object_paths_accept_quoted_and_bare_associated_type_projections() {
     assert!(!patch.retain(&baseline));
     assert_eq!(patch.value, None);
 }
+
+#[test]
+fn templates_expand_type_names_in_the_options_of_fields() {
+    mod model {
+        #[derive(Debug, PartialEq)]
+        pub struct ServerPatchPort(pub u16);
+
+        impl From<u16> for ServerPatchPort {
+            fn from(port: u16) -> Self {
+                Self(port)
+            }
+        }
+
+        impl From<ServerPatchPort> for u16 {
+            fn from(port: ServerPatchPort) -> Self {
+                port.0
+            }
+        }
+
+        pub struct Server {
+            pub port: ServerPatchPort,
+        }
+    }
+
+    #[optionized]
+    #[optionize(name = "ConfigLimits")]
+    struct Limits<Value> {
+        size: Value,
+    }
+
+    struct ConfigPort(u16);
+
+    impl From<u16> for ConfigPort {
+        fn from(port: u16) -> Self {
+            Self(port)
+        }
+    }
+
+    impl From<ConfigPort> for u16 {
+        fn from(port: ConfigPort) -> Self {
+            port.0
+        }
+    }
+
+    #[optionized]
+    struct Config {
+        #[optionize(nest = "{}Limits<u32>")]
+        limits: Limits<u32>,
+        #[optionize(as = "{}Port")]
+        port: u16,
+    }
+
+    let patch = Config {
+        limits: Limits { size: 3 },
+        port: 80,
+    }
+    .downgrade();
+    assert_eq!(patch.limits.as_ref().unwrap().size, Some(3));
+    let ConfigPort(port) = patch.port.as_ref().unwrap();
+    assert_eq!(*port, 80);
+    assert_eq!(patch.upgrade().unwrap().port, 80);
+
+    // The name is that of the annotated struct, even if this is the object.
+    #[optionized]
+    #[optionize(subject = model::Server)]
+    struct ServerPatch {
+        #[optionize(as = "model::{}Port")]
+        port: Option<u16>,
+    }
+
+    let server = ServerPatch { port: Some(80) }.upgrade().unwrap();
+    assert_eq!(server.port, model::ServerPatchPort(80));
+}

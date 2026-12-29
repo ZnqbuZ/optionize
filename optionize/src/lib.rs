@@ -1019,7 +1019,8 @@
 //! The direct path `object = wire::ConfigPatch::<Value>` selects the same type.
 //! Lifetimes and const arguments must likewise be written in an existing type path;
 //! only generated object types inherit those arguments automatically.
-//! `nest` accepts the same quoted or direct type-path syntax, but no `{}` substitution.
+//! The field options `nest` and `as` accept the same syntax, and `{}` is the name of the
+//! annotated struct there as well, as in `nest = "wire::{}Endpoint"`.
 //!
 //! ### Using an external subject
 //!
@@ -1469,7 +1470,7 @@ extern crate self as optionize;
 /// - `object`: Uses a user-defined optionized struct instead of generating one. The macro will only generate
 ///   trait implementations and will expect your object struct to match the fields it would normally generate.
 ///   Accepts a string template (`"pb::{}Optional<Value>"`) or an unquoted type path
-///   (`pb::Config::<Value>`). In strings, `{}` is replaced with the subject's name.
+///   (`pb::Config::<Value>`). In strings, `{}` is replaced with the annotated struct's name.
 ///   Generic arguments must be explicit; unquoted generic paths use `::<Value>`.
 ///   This cannot be combined with `subject`, `name`, `attrs`, `wrapped`, or `marked`.
 ///   `object = &path` or `object = "&'o path"` borrows the object like `name = "&{}.."` does;
@@ -1542,7 +1543,8 @@ extern crate self as optionize;
 ///   the one that the field's type declares with `#[optionized]`. With `subject = ...`, the
 ///   declared field already supplies the object type, so `nest` stands for the nested subject:
 ///   the one that the object declares, or the type written here.
-///   A written type needs its generic arguments, and strings do not substitute `{}`.
+///   A written type needs its generic arguments. In strings, `{}` is replaced with the
+///   annotated struct's name.
 ///   A field of type `Option<Child>` nests `Option<ChildOptional>`, whose patch may also clear
 ///   or create the child; the parent then lacks `Patch`.
 /// - `as = Type` or `as = "Type"`: Maps this field to a different type in the generated object,
@@ -1550,8 +1552,8 @@ extern crate self as optionize;
 ///   The two types must convert into each other with `From`, unless `with` supplies functions:
 ///   downgrading converts the subject's value into the object's type, while patching and
 ///   upgrading convert it back. Cannot be combined with `nest`, which already determines the
-///   object type. With `subject = ...`, name the subject's field type instead. Strings do not
-///   substitute `{}`.
+///   object type. With `subject = ...`, name the subject's field type instead. In strings,
+///   `{}` is replaced with the annotated struct's name.
 /// - `with(from = function, into = function)`: Converts an `as` field with these functions
 ///   instead of `From`. Relative to this field, `from` converts the `as` type into the field's
 ///   type and `into` converts the field's type into the `as` type. Each is any expression that

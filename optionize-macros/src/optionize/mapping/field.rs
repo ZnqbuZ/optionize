@@ -6,11 +6,9 @@ use syn::spanned::Spanned;
 use syn::{Error, Expr, Field, Index, Lifetime, Member, Result, Type};
 
 use super::{Ownership, Side, Sides, Traits};
-use crate::optionize::args::{AttributeArgs, FieldArgs, KeyedValue, TypeArg};
+use crate::optionize::args::{AttributeArgs, FieldArgs, KeyedValue};
 use crate::optionize::common::{Bounded, Crate, ToStringExt, is_own, lints, pqs};
-use crate::optionize::utils::{
-    call, contains, format, is_lifetime, located_at, replace_self, span,
-};
+use crate::optionize::utils::{call, contains, format, is_lifetime, located_at, span};
 
 /// A field of the subject, with everything that is necessary to generate code for it.
 pub struct FieldIr {
@@ -117,6 +115,8 @@ pub enum DefaultValue {
 /// What [`FieldIr::new`] has to know about the struct in order to read a field.
 pub struct Context<'c> {
     pub krate: &'c Crate,
+    /// The name of the annotated struct, which replaces `{}` in types.
+    pub ident: &'c Ident,
     pub ownership: &'c Ownership,
     /// See [`Hidden::binder`](super::Hidden::binder).
     pub binder: &'c Lifetime,
@@ -219,7 +219,9 @@ impl FieldIr {
             Some(nest) => {
                 let (krate, span) = (&context.krate, nest.span());
                 Some(match nest.into_inner() {
-                    Override::Explicit(Nest) => Type::Path(Nest.parse()?),
+                    Override::Explicit(Nest) => {
+                        Type::Path(Nest.format(context.ident, &context.SelfType)?)
+                    }
                     Override::Inherit => pqs! { span =>
                         <#Declared as #krate::__private::Mapped>::Other
                     },
@@ -227,15 +229,17 @@ impl FieldIr {
             }
             None => None,
         };
-        let Converted = args.r#as.map(TypeArg::parse).transpose()?;
+        let Converted = args
+            .r#as
+            .map(|Converted| Converted.format(context.ident, &context.SelfType))
+            .transpose()?;
         let Sides {
             subject: Type,
             object: Object,
         } = context.side.place(
             Declared.clone(),
             match Nest.as_ref().or(Converted.as_ref()) {
-                // `Self` has already been replaced in the struct, but not inside of strings.
-                Some(Written) => replace_self(Written, &context.SelfType)?,
+                Some(Written) => Written.clone(),
                 None => Declared,
             },
         );

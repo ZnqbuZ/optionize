@@ -187,9 +187,11 @@ impl Mapping {
 
         let (ownership, hidden) = {
             // All words that the user has written. Words in strings count as well, since a
-            // string can contain a type. It does no harm that some of the words are no
-            // identifiers.
-            let taken = q! { #input #Subject #Object }.to_string();
+            // string can contain a type, in which `{}` stands for the name of the struct. It
+            // does no harm that some of the words are no identifiers.
+            let taken = q! { #input #Subject #Object }
+                .to_string()
+                .replace("{}", &ident.unraw().to_string());
             let taken = taken
                 .split(|char: char| !(char.is_ascii_alphanumeric() || char == '_'))
                 .collect::<HashSet<_>>();
@@ -241,6 +243,7 @@ impl Mapping {
         let fields = {
             let context = Context {
                 krate,
+                ident,
                 ownership: &ownership,
                 binder: &hidden.binder,
                 SelfType,
