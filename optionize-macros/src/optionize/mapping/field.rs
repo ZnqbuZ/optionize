@@ -256,7 +256,7 @@ impl FieldIr {
                                 pq! { ::core::convert::TryFrom<#Object> },
                                 "try_from",
                             );
-                            // The error becomes the `Box<dyn Error>` that `Error::Convert`
+                            // The error becomes the `Box<dyn Error>` that `ErrorKind::Convert`
                             // stores. The error type need not implement `Error`, as long as it
                             // converts into the box.
                             from.bounds.push(pq! { <#Type as ::core::convert::TryFrom<#Object>>::Error: ::core::convert::Into<#krate::__private::alloc::boxed::Box<dyn ::core::error::Error + ::core::marker::Send + ::core::marker::Sync + 'static>> });

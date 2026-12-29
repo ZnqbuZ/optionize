@@ -1,7 +1,7 @@
 use core::net::SocketAddr;
 use core::num::ParseIntError;
 use optionize::{
-    Downgrade, Error, ErrorCollection, FieldInfo, TryLoad, TryPatch, Upgrade, optionized,
+    Downgrade, Error, ErrorCollection, ErrorKind, FieldInfo, TryLoad, TryPatch, Upgrade, optionized,
 };
 
 fn parse_port(raw: String) -> Result<u16, ParseIntError> {
@@ -30,8 +30,9 @@ fn converted(errors: &ErrorCollection) -> Vec<&'static str> {
     errors
         .iter()
         .map(|error| match error {
-            Error::Convert {
+            Error {
                 field: FieldInfo { subject: name, .. },
+                kind: ErrorKind::Convert(_),
                 ..
             } => *name,
             other => panic!("unexpected error: {other}"),
@@ -87,7 +88,7 @@ fn missing_fields_are_reported_before_any_conversion() {
     assert_eq!(errors.len(), 2);
     let errors = patch.upgrade().unwrap_err();
     assert_eq!(errors.len(), 2);
-    assert!(errors.iter().all(|e| matches!(e, Error::Missing { .. })));
+    assert!(errors.iter().all(|e| matches!(e.kind, ErrorKind::Missing)));
 }
 
 #[test]
@@ -208,11 +209,12 @@ fn renamed_fields_report_both_names() {
     .unwrap_err();
     assert!(matches!(
         &errors[0],
-        Error::Convert {
+        Error {
             field: FieldInfo {
                 subject: "port",
                 object: "address"
             },
+            kind: ErrorKind::Convert(_),
             ..
         }
     ));
@@ -257,7 +259,12 @@ fn a_failing_fallible_nest_leaves_the_whole_tree_unchanged() {
         })
         .unwrap_err();
     assert_eq!(errors.len(), 1);
-    let Error::Nested { field, source, .. } = &errors[0] else {
+    let Error {
+        field,
+        kind: ErrorKind::Nested(source),
+        ..
+    } = &errors[0]
+    else {
         panic!("expected a nested error");
     };
     assert!(matches!(
@@ -269,11 +276,12 @@ fn a_failing_fallible_nest_leaves_the_whole_tree_unchanged() {
     ));
     assert!(matches!(
         source.downcast_ref::<Error>(),
-        Some(Error::Convert {
+        Some(Error {
             field: FieldInfo {
                 subject: "port",
                 object: "port"
             },
+            kind: ErrorKind::Convert(_),
             ..
         })
     ));
@@ -311,10 +319,10 @@ fn every_kind_of_error_can_be_matched_without_a_wildcard() {
     }
     .upgrade()
     .unwrap_err();
-    let kinds = [missing, convert, nested].map(|errors| match errors[0] {
-        Error::Missing { .. } => "missing",
-        Error::Nested { .. } => "nested",
-        Error::Convert { .. } => "convert",
+    let kinds = [missing, convert, nested].map(|errors| match errors[0].kind {
+        ErrorKind::Missing => "missing",
+        ErrorKind::Nested(_) => "nested",
+        ErrorKind::Convert(_) => "convert",
     });
     assert_eq!(kinds, ["missing", "convert", "nested"]);
 }
@@ -330,7 +338,7 @@ fn upgrading_a_fallible_nest_reports_the_child_failure() {
     }
     .upgrade()
     .unwrap_err();
-    assert!(matches!(&errors[0], Error::Nested { .. }));
+    assert!(matches!(errors[0].kind, ErrorKind::Nested(_)));
 }
 
 mod model {

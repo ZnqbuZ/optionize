@@ -1,7 +1,8 @@
 use core::net::SocketAddr;
 use core::num::ParseIntError;
 use optionize::{
-    Downgrade, Error, FieldInfo, Load, Merge, Patch, TryLoad, TryPatch, Upgrade, optionized,
+    Downgrade, Error, ErrorKind, FieldInfo, Load, Merge, Patch, TryLoad, TryPatch, Upgrade,
+    optionized,
 };
 
 // The conversion receives `&String`, the type of the raw field.
@@ -41,8 +42,9 @@ fn converted(errors: &optionize::ErrorCollection) -> Vec<&'static str> {
     errors
         .iter()
         .map(|error| match error {
-            Error::Convert {
+            Error {
                 field: FieldInfo { subject: name, .. },
+                kind: ErrorKind::Convert(_),
                 ..
             } => *name,
             other => panic!("unexpected error: {other}"),
@@ -81,7 +83,7 @@ fn missing_fields_are_still_reported() {
     };
     let errors = (&raw).upgrade().unwrap_err();
     assert_eq!(errors.len(), 2);
-    assert!(errors.iter().all(|e| matches!(e, Error::Missing { .. })));
+    assert!(errors.iter().all(|e| matches!(e.kind, ErrorKind::Missing)));
 }
 
 #[test]
@@ -275,7 +277,11 @@ fn a_nested_conversion_failure_is_reported_as_nested() {
     assert!(Upgrade::<Cluster>::validate(&&raw).is_ok());
     let errors = (&raw).upgrade().unwrap_err();
     assert_eq!(errors.len(), 2);
-    assert!(errors.iter().all(|e| matches!(e, Error::Nested { .. })));
+    assert!(
+        errors
+            .iter()
+            .all(|e| matches!(e.kind, ErrorKind::Nested(_)))
+    );
 
     raw.primary = Some(endpoint("p", "1"));
     raw.fallback = endpoint("f", "2");
@@ -315,7 +321,11 @@ fn try_load_is_atomic_across_a_nested_borrow() {
         },
     };
     let errors = subject.try_load(&raw).unwrap_err();
-    assert!(errors.iter().all(|e| matches!(e, Error::Nested { .. })));
+    assert!(
+        errors
+            .iter()
+            .all(|e| matches!(e.kind, ErrorKind::Nested(_)))
+    );
     assert_eq!(subject, cluster());
 
     raw.fallback.port = Some("22".into());

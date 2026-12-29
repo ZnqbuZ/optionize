@@ -112,7 +112,7 @@ fn fields_may_have_names_that_are_keywords_in_a_later_edition() {
         }
     );
     patch.r#gen = None;
-    assert_eq!(patch.upgrade().unwrap_err()[0].field().to_string(), "`gen`");
+    assert_eq!(patch.upgrade().unwrap_err()[0].field.to_string(), "`gen`");
 }
 
 #[test]

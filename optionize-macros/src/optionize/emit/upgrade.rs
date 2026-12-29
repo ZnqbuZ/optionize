@@ -48,7 +48,7 @@ impl Mapping {
                 return q! { #validate };
             }
             let missing = field.default.is_none().then(|| {
-                let error = field.error(q! { Missing }, None);
+                let error = field.error(q! { Missing });
                 q! {
                     else {
                         failed = true;

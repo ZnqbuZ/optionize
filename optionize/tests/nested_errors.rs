@@ -1,4 +1,6 @@
-use optionize::{Downgrade, Error, Merge, Patch, TryLoad, TryPatch, Upgrade, optionized};
+use optionize::{
+    Downgrade, Error, ErrorKind, Merge, Patch, TryLoad, TryPatch, Upgrade, optionized,
+};
 
 struct Object<'o>(&'o str);
 
@@ -91,7 +93,7 @@ fn nested_errors_outlive_the_borrowed_collection() {
     };
     assert_eq!(errors.len(), 2);
     for error in errors {
-        let Error::Nested { source, .. } = error else {
+        let ErrorKind::Nested(source) = &error.kind else {
             panic!("expected a nested validation error");
         };
         assert_eq!(source.to_string(), "!invalid");
@@ -126,7 +128,12 @@ fn nested_upgrade_failures_are_errors_not_panics() {
     let fields = errors
         .iter()
         .map(|error| {
-            let Error::Nested { field, source, .. } = error else {
+            let Error {
+                field,
+                kind: ErrorKind::Nested(source),
+                ..
+            } = error
+            else {
                 panic!("expected a nested error");
             };
             assert_eq!(source.to_string(), "?unbuildable");
@@ -218,5 +225,5 @@ fn nested_upgrade_failures_are_reported_with_missing_siblings() {
     .unwrap();
     // The missing field fails validation before any child is upgraded.
     assert_eq!(errors.len(), 1);
-    assert!(matches!(errors[0], Error::Missing { .. }));
+    assert!(matches!(errors[0].kind, ErrorKind::Missing));
 }

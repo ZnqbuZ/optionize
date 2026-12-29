@@ -654,7 +654,7 @@
 //!
 //! [`Upgrade::validate`] checks completeness only and never converts. `upgrade()`
 //! runs every conversion before returning and reports each failure as an
-//! [`Error::Convert`] of its field. A missing field with a `default` is not converted.
+//! [`ErrorKind::Convert`] of its field. A missing field with a `default` is not converted.
 //! Since `upgrade()` consumes the patch, use a [borrowed object](#borrowed-objects) if
 //! the raw values must survive a failed conversion.
 //!
@@ -664,7 +664,7 @@
 //!
 //! ```rust
 //! use core::net::SocketAddr;
-//! use optionize::{optionized, Error, TryLoad, Downgrade, Upgrade};
+//! use optionize::{optionized, ErrorKind, TryLoad, Downgrade, Upgrade};
 //!
 //! #[optionized]
 //! #[derive(Debug)]
@@ -680,7 +680,7 @@
 //! let patch = ConfigOptional { name: Some("node".into()), listen: Some("nowhere".into()) };
 //! patch.validate().unwrap(); // Complete, although `listen` does not parse.
 //! let errors = patch.upgrade().unwrap_err();
-//! assert!(matches!(errors[0], Error::Convert { .. }));
+//! assert!(matches!(errors[0].kind, ErrorKind::Convert(_)));
 //!
 //! let mut config = Config { name: "node".into(), listen: "127.0.0.1:80".parse().unwrap() };
 //! let rejected = ConfigOptional { name: Some("edge".into()), listen: Some("nowhere".into()) };
@@ -707,7 +707,7 @@
 //! Whether a parent implements [`Patch`] follows from its fields: it does if it has no fallible
 //! conversion of its own, and if every nested object implements [`Patch`]. Otherwise, only
 //! `try_patch` and `try_load` are available, and the errors of a nested object are reported as
-//! [`Error::Nested`] of its field. The subject is only changed after all objects in the tree
+//! [`ErrorKind::Nested`] of its field. The subject is only changed after all objects in the tree
 //! have been staged successfully.
 //!
 //! ```compile_fail,E0599
@@ -1112,10 +1112,10 @@
 //! consumes the patch **on success or failure**. Validate first when an invalid
 //! patch must remain available for correction. `validate()` only checks completeness;
 //! a nested child that still fails while `upgrade()` consumes it is reported as an
-//! [`Error::Nested`] instead of a panic.
+//! [`ErrorKind::Nested`] instead of a panic.
 //!
 //! ```rust
-//! use optionize::{optionized, Error, FieldInfo, Upgrade, Merge};
+//! use optionize::{optionized, Error, ErrorKind, FieldInfo, Upgrade, Merge};
 //!
 //! #[optionized]
 //! struct Endpoint { port: u16 }
@@ -1135,10 +1135,12 @@
 //! };
 //! let errors = patch.validate().unwrap_err();
 //! assert_eq!(errors.len(), 2);
-//! assert!(errors.iter().any(|error| matches!(error,
-//!     Error::Missing { field: FieldInfo { subject: "name", object: "label" }, .. }
-//! )));
-//! let nested = errors.iter().find(|error| matches!(error, Error::Nested { .. })).unwrap();
+//! assert!(errors.iter().any(|error| matches!(error, Error {
+//!     field: FieldInfo { subject: "name", object: "label" },
+//!     kind: ErrorKind::Missing,
+//!     ..
+//! })));
+//! let nested = errors.iter().find(|error| matches!(error.kind, ErrorKind::Nested(_))).unwrap();
 //! assert!(std::error::Error::source(nested).is_some());
 //! // Display groups errors by mapping; iteration permits structured reporting.
 //! assert!(errors.to_string().contains("Missing required field"));
@@ -1155,8 +1157,8 @@
 //! ```
 //!
 //! Each error identifies the subject/object mapping through [`TypeInfo`] and the
-//! field through [`FieldInfo`], which has its names in the subject and in the object. A
-//! nested error wraps an individual child error accessible through
+//! field through [`FieldInfo`], which has its names in the subject and in the object. Its
+//! [`ErrorKind`] says why the field failed. A nested error wraps an individual child error accessible through
 //! [`core::error::Error::source`].
 //!
 //! ## Crate paths
@@ -1285,7 +1287,7 @@ extern crate self as optionize;
 ///   coerces to such a `fn`, and an omitted direction still uses `From`.
 ///   Requires `as`.
 /// - `with(try_from = function)` or `with(try_from)`: Like `from`, but the function returns a
-///   `Result` and failures become `Error::Convert`; the bare form uses `TryFrom`. The object
+///   `Result` and failures become `ErrorKind::Convert`; the bare form uses `TryFrom`. The object
 ///   then implements only `TryPatch`. With `subject = ...`, spell it `try_into`. The direction
 ///   used by downgrading cannot be fallible, and each `try_` option excludes its plain one.
 ///
@@ -1311,7 +1313,7 @@ mod types;
 mod upgrade;
 
 pub use bounds::Same;
-pub use error::{Error, ErrorCollection, FieldInfo, TypeInfo};
+pub use error::{Error, ErrorCollection, ErrorKind, FieldInfo, TypeInfo};
 pub use merge::Merge;
 pub use patch::{Load, Patch, TryLoad, TryPatch};
 pub use retain::{Baseline, Retain};

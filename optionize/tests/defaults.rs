@@ -2,7 +2,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use optionize::{Downgrade, Error, Load, Merge, Patch, Retain, TryPatch, Upgrade, optionized};
+use optionize::{
+    Downgrade, Error, ErrorKind, Load, Merge, Patch, Retain, TryPatch, Upgrade, optionized,
+};
 use optionize_test_models as models;
 
 struct Payload(String);
@@ -374,7 +376,12 @@ mod shared_state {
         // validated.
         let errors = patch.upgrade().err().unwrap();
         assert_eq!(errors.len(), 1);
-        let Error::Nested { field, source, .. } = &errors[0] else {
+        let Error {
+            field,
+            kind: ErrorKind::Nested(source),
+            ..
+        } = &errors[0]
+        else {
             panic!("expected a nested error");
         };
         assert_eq!(field.to_string(), "`child`");

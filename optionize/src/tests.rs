@@ -426,11 +426,8 @@ fn validate_reports_all_missing_fields_with_original_and_generated_names() {
     let errors = patch.validate().unwrap_err();
     let ty = TypeInfo::of::<Renamed, CustomRenamed>();
     assert!(matches!(errors.as_slice(), [
-        Error::Missing {
-            ty: first,
-            field: FieldInfo { subject: "value", object: "renamed_value" },
-        },
-        Error::Missing { ty: second, field: FieldInfo { subject: "other", object: "other" } },
+        Error { ty: first, field: FieldInfo { subject: "value", object: "renamed_value" }, kind: ErrorKind::Missing },
+        Error { ty: second, field: FieldInfo { subject: "other", object: "other" }, kind: ErrorKind::Missing },
     ] if *first == ty && *second == ty));
     assert_eq!(patch.upgrade().unwrap_err().to_string(), errors.to_string());
 }
@@ -446,11 +443,12 @@ fn validate_requires_nullable_fields_but_accepts_explicit_clears() {
     let errors = patch.validate().unwrap_err();
     assert!(matches!(
         errors.as_slice(),
-        [Error::Missing {
+        [Error {
             field: FieldInfo {
                 subject: "optional",
                 object: "optional"
             },
+            kind: ErrorKind::Missing,
             ..
         }]
     ));
@@ -481,12 +479,12 @@ fn validate_reports_every_nested_error_and_preserves_source_chains() {
         ("flattened", "second"),
     ]) {
         assert!(
-            matches!(error, Error::Nested { ty, field: FieldInfo { subject: field, .. }, .. }
+            matches!(error, Error { ty, field: FieldInfo { subject: field, .. }, kind: ErrorKind::Nested(_), .. }
             if *ty == TypeInfo::of::<Outer, OuterOptional>() && *field == parent)
         );
         let source = error.source().unwrap().downcast_ref::<Error>().unwrap();
         assert!(
-            matches!(source, Error::Missing { ty, field: FieldInfo { subject: field, .. } }
+            matches!(source, Error { ty, field: FieldInfo { subject: field, .. }, kind: ErrorKind::Missing }
             if *ty == TypeInfo::of::<Inner, InnerOptional>() && *field == child)
         );
         assert!(source.source().is_none());
@@ -497,18 +495,20 @@ fn validate_reports_every_nested_error_and_preserves_source_chains() {
     assert!(matches!(
         errors.as_slice(),
         [
-            Error::Missing {
+            Error {
                 field: FieldInfo {
                     subject: "nested",
                     object: "nested"
                 },
+                kind: ErrorKind::Missing,
                 ..
             },
-            Error::Nested {
+            Error {
                 field: FieldInfo {
                     subject: "flattened",
                     object: "flattened"
                 },
+                kind: ErrorKind::Nested(_),
                 ..
             },
         ]

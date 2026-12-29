@@ -23,8 +23,8 @@ impl Deref for FieldView<'_> {
 
 impl FieldView<'_> {
     /// Generates an expression that creates an error of this field. `kind` is the variant of
-    /// `Error`, such as `Missing`. All variants but this one have a `source`.
-    pub fn error(&self, kind: TokenStream, source: Option<TokenStream>) -> TokenStream {
+    /// `ErrorKind`, such as `Missing`.
+    pub fn error(&self, kind: TokenStream) -> TokenStream {
         span!(self.span);
         let krate = &self.mapping.krate;
         let Types {
@@ -34,12 +34,11 @@ impl FieldView<'_> {
             self.member.subject.to_string(),
             self.member.object.to_string(),
         );
-        let source = source.map(|source| q! { source: #source, });
         q! {
-            #krate::Error::#kind {
+            #krate::Error {
                 ty: #krate::TypeInfo::of::<#Subject, #Object>(),
                 field: #krate::FieldInfo { subject: #subject, object: #object },
-                #source
+                kind: #krate::ErrorKind::#kind,
             }
         }
     }
@@ -53,12 +52,12 @@ impl FieldView<'_> {
         // `Box<dyn Error>` but do not implement `Error` themselves, such as `anyhow::Error`.
         let into = q! { ::core::convert::Into::into };
         if self.managed.nest().is_some() {
-            let error = self.error(q! { Nested }, Some(q! { #into(source) }));
+            let error = self.error(q! { Nested(#into(source)) });
             q! {
                 errors.extend(::core::iter::IntoIterator::into_iter(#source).map(|source| #error));
             }
         } else {
-            let error = self.error(q! { Convert }, Some(q! { #into(#source) }));
+            let error = self.error(q! { Convert(#into(#source)) });
             q! { errors.push(#error); }
         }
     }

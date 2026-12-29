@@ -44,7 +44,7 @@ impl TypeInfo {
     /// struct Server { port: u16 }
     ///
     /// let errors = ServerOptional { port: None }.validate().unwrap_err();
-    /// assert_eq!(*errors[0].ty(), TypeInfo::of::<Server, ServerOptional>());
+    /// assert_eq!(errors[0].ty, TypeInfo::of::<Server, ServerOptional>());
     /// ```
     pub fn of<Subject: ?Sized, Object: ?Sized>() -> Self {
         Self {
@@ -60,66 +60,51 @@ impl Display for TypeInfo {
     }
 }
 
-/// Why a field could not be upgraded or patched.
+/// A field that could not be upgraded or patched, and the reason.
 #[derive(Debug)]
-pub enum Error {
-    Missing {
-        ty: TypeInfo,
-        field: FieldInfo,
-    },
-    Nested {
-        ty: TypeInfo,
-        field: FieldInfo,
-        source: Box<dyn core::error::Error + Send + Sync + 'static>,
-    },
-    Convert {
-        ty: TypeInfo,
-        field: FieldInfo,
-        source: Box<dyn core::error::Error + Send + Sync + 'static>,
-    },
+pub struct Error {
+    /// The subject and the object that the field belongs to.
+    pub ty: TypeInfo,
+    pub field: FieldInfo,
+    pub kind: ErrorKind,
 }
 
-impl Error {
-    pub const fn ty(&self) -> &TypeInfo {
-        match self {
-            Self::Missing { ty, .. } | Self::Nested { ty, .. } | Self::Convert { ty, .. } => ty,
-        }
-    }
+/// Why the field of an [`Error`] could not be upgraded or patched.
+///
+/// [`Display`] only describes the reason. The error that caused it is the
+/// [`source`](core::error::Error::source) of the [`Error`].
+#[derive(Debug)]
+pub enum ErrorKind {
+    /// The object has no value for the field, and the field has no default.
+    Missing,
+    /// The nested object could not be upgraded or patched. This is one of its errors.
+    Nested(Box<dyn core::error::Error + Send + Sync>),
+    /// The value could not be converted into the type that the field has in the subject.
+    Convert(Box<dyn core::error::Error + Send + Sync>),
+}
 
-    pub const fn field(&self) -> &FieldInfo {
-        match self {
-            Self::Missing { field, .. }
-            | Self::Nested { field, .. }
-            | Self::Convert { field, .. } => field,
-        }
-    }
-
-    pub const fn description(&self) -> &'static str {
-        match self {
-            Self::Missing { .. } => "Missing required field",
-            Self::Nested { .. } => "Nested field failed",
-            Self::Convert { .. } => "Failed to convert field",
-        }
+impl Display for ErrorKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Missing => "Missing required field",
+            Self::Nested(_) => "Nested field failed",
+            Self::Convert(_) => "Failed to convert field",
+        })
     }
 }
 
 impl Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{} in {}: {}",
-            self.description(),
-            self.ty(),
-            self.field()
-        )
+        let Self { ty, field, kind } = self;
+        write!(f, "{kind} in {ty}: {field}")
     }
 }
 
 impl core::error::Error for Error {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
-        match self {
-            Self::Nested { source, .. } | Self::Convert { source, .. } => Some(&**source),
-            Self::Missing { .. } => None,
+        match &self.kind {
+            ErrorKind::Nested(source) | ErrorKind::Convert(source) => Some(&**source),
+            ErrorKind::Missing => None,
         }
     }
 }
@@ -208,10 +193,15 @@ impl Display for ErrorCollection {
 
         write!(f, "Failed with {} error(s):", self.errors.len())?;
 
-        for ty in self.errors.iter().map(Error::ty).collect::<BTreeSet<_>>() {
+        for ty in self
+            .errors
+            .iter()
+            .map(|error| &error.ty)
+            .collect::<BTreeSet<_>>()
+        {
             write!(f, "\n  {}", ty)?;
-            for error in self.errors.iter().filter(|error| error.ty() == ty) {
-                write!(f, "\n    - {}: {}", error.description(), error.field())?;
+            for error in self.errors.iter().filter(|error| error.ty == *ty) {
+                write!(f, "\n    - {}: {}", error.kind, error.field)?;
                 // The cause is the last source; nested objects add one level each.
                 let mut source = error.source();
                 let mut indent = 6;
@@ -250,7 +240,7 @@ mod tests {
     use alloc::vec;
 
     fn missing(field: &'static str) -> Error {
-        Error::Missing {
+        Error {
             ty: TypeInfo {
                 subject: "Config",
                 object: "ConfigOptional",
@@ -259,6 +249,7 @@ mod tests {
                 subject: field,
                 object: field,
             },
+            kind: ErrorKind::Missing,
         }
     }
 
@@ -282,10 +273,10 @@ mod tests {
             "Missing required field in `ConfigOptional` -> `Config`: `enabled`"
         );
         assert_eq!(
-            Error::Nested {
+            Error {
                 ty,
                 field,
-                source: Box::new(missing("child")),
+                kind: ErrorKind::Nested(Box::new(missing("child")))
             }
             .to_string(),
             "Nested field failed in `ConfigOptional` -> `Config`: optionized `active` -> original `enabled`"
@@ -294,7 +285,7 @@ mod tests {
 
     #[test]
     fn convert_error_display_names_the_field_and_prints_its_source() {
-        let error = Error::Convert {
+        let error = Error {
             ty: TypeInfo {
                 subject: "Config",
                 object: "ConfigOptional",
@@ -303,7 +294,7 @@ mod tests {
                 subject: "addr",
                 object: "addr",
             },
-            source: Box::new(missing("inner")),
+            kind: ErrorKind::Convert(Box::new(missing("inner"))),
         };
         assert_eq!(
             error.to_string(),
@@ -325,16 +316,16 @@ mod tests {
     #[test]
     fn error_collection_display_prints_every_source_down_to_the_cause() {
         fn nested(subject: &'static str, object: &'static str, source: Error) -> Error {
-            Error::Nested {
+            Error {
                 ty: TypeInfo { subject, object },
                 field: FieldInfo {
                     subject: "child",
                     object: "child",
                 },
-                source: Box::new(source),
+                kind: ErrorKind::Nested(Box::new(source)),
             }
         }
-        let convert = Error::Convert {
+        let convert = Error {
             ty: TypeInfo {
                 subject: "Leaf",
                 object: "LeafOptional",
@@ -343,7 +334,7 @@ mod tests {
                 subject: "port",
                 object: "port",
             },
-            source: Box::new("http".parse::<u16>().unwrap_err()),
+            kind: ErrorKind::Convert(Box::new("http".parse::<u16>().unwrap_err())),
         };
         let deep = |error| {
             nested(
@@ -377,20 +368,21 @@ mod tests {
         };
         let errors = ErrorCollection::from(vec![
             missing("last"),
-            Error::Nested {
+            Error {
                 ty: alpha,
                 field: FieldInfo {
                     subject: "nested",
                     object: "child",
                 },
-                source: Box::new(missing("value")),
+                kind: ErrorKind::Nested(Box::new(missing("value"))),
             },
-            Error::Missing {
+            Error {
                 ty: alpha,
                 field: FieldInfo {
                     subject: "name",
                     object: "name",
                 },
+                kind: ErrorKind::Missing,
             },
         ]);
         assert_eq!(
@@ -407,11 +399,12 @@ mod tests {
         );
         assert!(matches!(
             errors.first(),
-            Some(Error::Missing {
+            Some(Error {
                 field: FieldInfo {
                     subject: "last",
                     object: "last"
                 },
+                kind: ErrorKind::Missing,
                 ..
             })
         ));
@@ -425,25 +418,18 @@ mod tests {
         errors.extend([missing("third")]);
         let fields = (&errors)
             .into_iter()
-            .map(|error| match error {
-                Error::Missing { field, .. } => field.to_string(),
-                Error::Nested { .. } | Error::Convert { .. } => unreachable!(),
-            })
+            .map(|error| error.field.to_string())
             .collect::<Vec<_>>();
         assert_eq!(fields, ["`first`", "`second`", "`third`"]);
 
         for error in &mut errors {
-            match error {
-                Error::Missing { ty, .. } => ty.object = "RenamedOptional",
-                Error::Nested { .. } | Error::Convert { .. } => unreachable!(),
-            }
+            error.ty.object = "RenamedOptional";
         }
         let mut errors = errors.into_iter();
         for name in ["first", "second", "third"] {
-            assert!(matches!(errors.next(), Some(Error::Missing {
-                ty: TypeInfo { subject: "Config", object: "RenamedOptional" },
-                field: FieldInfo { subject: field, .. },
-            }) if field == name));
+            assert!(
+                matches!(errors.next(), Some(Error { ty: TypeInfo { subject: "Config", object: "RenamedOptional" }, field: FieldInfo { subject: field, .. }, kind: ErrorKind::Missing }) if field == name)
+            );
         }
         assert!(errors.next().is_none());
     }
@@ -456,7 +442,7 @@ mod tests {
         assert_eq!(AsRef::<Vec<Error>>::as_ref(&errors).len(), 2);
         assert!(errors.source().is_none());
         let errors = Vec::<Error>::from(errors);
-        assert_eq!(errors[0].field().to_string(), "`second`");
+        assert_eq!(errors[0].field.to_string(), "`second`");
     }
 
     #[test]

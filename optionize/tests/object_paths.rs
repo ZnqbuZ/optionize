@@ -1,4 +1,4 @@
-use optionize::{Downgrade, Error, FieldInfo, Retain, Upgrade, optionized};
+use optionize::{Downgrade, Error, ErrorKind, FieldInfo, Retain, Upgrade, optionized};
 
 mod wire {
     #[derive(Debug, PartialEq)]
@@ -180,13 +180,14 @@ fn errors_name_the_types_of_the_call() {
         ),
     ] {
         let [
-            Error::Missing {
+            Error {
                 ty,
                 field:
                     FieldInfo {
                         subject: "value",
                         object: "value",
                     },
+                kind: ErrorKind::Missing,
             },
         ] = errors.errors.as_slice()
         else {
