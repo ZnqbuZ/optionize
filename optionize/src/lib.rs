@@ -44,6 +44,7 @@
 //! - [Generics, markers, tuples, and units](#generics-markers-tuples-and-units)
 //! - [Flattened fields](#flattened-fields)
 //! - [Nested patches](#nested-patches)
+//! - [Converted fields](#converted-fields)
 //! - [Existing objects and external subjects](#existing-objects-and-external-subjects)
 //! - [Borrowed objects](#borrowed-objects)
 //! - [Retaining changes](#retaining-changes)
@@ -1076,8 +1077,8 @@
 //! subject type; the macro removes it from the local object. The same `partial`
 //! and upgrade-default rules apply. `subject` cannot be combined with `object` or
 //! struct-level `name`. The implementations are the same: the object gets [`Merge`],
-//! [`TryPatch`], [`Patch`], [`Upgrade`], and [`Retain`], and the subject gets [`TryLoad`],
-//! [`Load`], [`Downgrade`], and [`Baseline`].
+//! [`TryPatch`], [`Patch`], [`Upgrade`], [`Retain`], and [`Baseline`], and the subject gets
+//! [`TryLoad`], [`Load`], [`Downgrade`], and [`Baseline`].
 //!
 //! ## Borrowed objects
 //!
