@@ -642,6 +642,37 @@
 //! assert_eq!(patch.upgrade().unwrap().timeout, Duration::from_secs(30));
 //! ```
 //!
+//! Without any function, `as` needs `From` in both directions, and a missing one is an
+//! error at the field. When `with` only supplies the conversion into the subject, the
+//! one back is optional, since only downgrading uses it: without it, the subject lacks
+//! [`Downgrade`], and so does every subject nesting it, while all other operations
+//! remain. Input that is parsed but never written back thus needs a single function:
+//!
+//! ```rust
+//! use core::time::Duration;
+//! use optionize::{optionized, Upgrade};
+//!
+//! #[optionized]
+//! struct Config {
+//!     #[optionize(as = u64, with(from = Duration::from_secs))]
+//!     timeout: Duration,
+//! }
+//!
+//! let config = ConfigOptional { timeout: Some(30) }.upgrade().unwrap();
+//! assert_eq!(config.timeout, Duration::from_secs(30));
+//! ```
+//!
+//! ```compile_fail,E0599
+//! # use core::time::Duration;
+//! # use optionize::{optionized, Downgrade};
+//! # #[optionized]
+//! # struct Config {
+//! #     #[optionize(as = u64, with(from = Duration::from_secs))]
+//! #     timeout: Duration,
+//! # }
+//! let _ = Config { timeout: Duration::ZERO }.downgrade(); // `u64: From<Duration>` does not exist.
+//! ```
+//!
 //! ### Fallible conversions
 //!
 //! `with(try_from = function)` converts the object's value into the subject's and
@@ -1269,9 +1300,8 @@ extern crate self as optionize;
 ///   Defaults do not affect patching, merging, or retaining. They cannot be combined with
 ///   `flatten`, nor with `partial` on the struct.
 /// - `nest = Type` or `nest = "Type"`: Delegates this field to a nested object that implements
-///   `Merge` and `TryPatch` (and `Upgrade` when upgrading is enabled), and into which the
-///   nested subject can `Downgrade`; the parent implements `Patch` only when the nested object
-///   does. With `subject = ...`, the
+///   `Merge` and `TryPatch` (and `Upgrade` when upgrading is enabled); the parent implements
+///   `Patch` only when the nested object does, and `Downgrade` only when the nested subject does. With `subject = ...`, the
 ///   declared field already supplies the object type, so `nest` names the nested subject.
 ///   The type needs its generic arguments, and strings do not substitute `{}`.
 /// - `as = Type` or `as = "Type"`: Maps this field to a different type in the generated object,
@@ -1285,6 +1315,8 @@ extern crate self as optionize;
 ///   instead of `From`. Relative to this field, `from` converts the `as` type into the field's
 ///   type and `into` converts the field's type into the `as` type. Each is any expression that
 ///   coerces to such a `fn`, and an omitted direction still uses `From`.
+///   When only the conversion into the subject is supplied, the one back may be missing.
+///   The subject then lacks `Downgrade`.
 ///   Requires `as`.
 /// - `with(try_from = function)` or `with(try_from)`: Like `from`, but the function returns a
 ///   `Result` and failures become `ErrorKind::Convert`; the bare form uses `TryFrom`. The object

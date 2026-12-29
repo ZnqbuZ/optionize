@@ -233,6 +233,7 @@ impl Mapping {
             let context = Context {
                 krate,
                 ownership: &ownership,
+                binder: &hidden.binder,
                 upgradable,
                 has_default: args.default.is_some(),
                 side,

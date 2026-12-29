@@ -827,6 +827,41 @@ fn hand_written_patches_reuse_the_baselines_of_a_generated_object() {
 }
 
 #[test]
+fn hand_written_patches_reuse_those_baselines_as_nested_fields() {
+    #[optionized]
+    #[optionize(partial)]
+    struct Parent {
+        #[optionize(nest = CountOnly)]
+        wrapped: Values,
+        #[optionize(flatten, nest = CountOnly)]
+        flattened: Values,
+    }
+
+    let values = |count| Values {
+        enabled: false,
+        count,
+        label: String::new(),
+        items: Vec::new(),
+        optional: None,
+    };
+    let parent = Parent {
+        wrapped: values(1),
+        flattened: values(2),
+    };
+    let patch = |wrapped, flattened| ParentOptional {
+        wrapped: Some(CountOnly(Some(wrapped))),
+        flattened: CountOnly(Some(flattened)),
+    };
+    for (wrapped, flattened, remains) in [(1, 2, false), (3, 2, true), (1, 3, true)] {
+        let mut full = patch(wrapped, flattened);
+        assert_eq!(full.retain(&parent), remains);
+        assert_eq!(full.wrapped.is_some(), wrapped == 3);
+        assert_eq!(full.flattened.0.is_some(), flattened == 3);
+        assert_eq!(patch(wrapped, flattened).retain(&patch(1, 2)), remains);
+    }
+}
+
+#[test]
 fn retain_is_idempotent_and_preserves_sequential_application() {
     fn subject(count: u32, optional: Option<u32>) -> Values {
         Values {

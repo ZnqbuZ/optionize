@@ -267,11 +267,14 @@ impl Mapping {
         self.implement(
             &self.params.base,
             q! { #krate::Downgrade<#Object> for #Subject },
+            // The bounds have a `for<'v>`, so that it is no error if a nested struct does not
+            // implement `Downgrade`, or if a field can only be converted into the subject. The
+            // struct then just does not implement `Downgrade` either. See `Hidden::binder`.
             self.managed().flat_map(|field| {
-                let (Type, span) = (&field.Type, field.span);
+                let (Type, span, lifetime) = (&field.Type, field.span, &self.hidden.binder);
                 match &field.managed.value {
                     Value::Nested(Nest) => {
-                        vec![pqs! { span => #Type: #krate::Downgrade<#Nest> }]
+                        vec![pqs! { span => for<#lifetime> #Type: #krate::Downgrade<#Nest> }]
                     }
                     Value::Converted(conversion) => conversion.downgrade.bounds.clone(),
                     Value::Plain => Vec::new(),

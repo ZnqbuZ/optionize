@@ -3,7 +3,7 @@ use darling::util::Override;
 use proc_macro2::{Ident, Span};
 use quote::format_ident;
 use syn::spanned::Spanned;
-use syn::{Error, Expr, Field, Index, Member, Result, Type};
+use syn::{Error, Expr, Field, Index, Lifetime, Member, Result, Type};
 
 use super::{Ownership, Side, Sides, Traits};
 use crate::optionize::args::{FieldArgs, KeyedValue, TypeArg};
@@ -103,6 +103,8 @@ pub enum DefaultValue {
 pub struct Context<'c> {
     pub krate: &'c Crate,
     pub ownership: &'c Ownership,
+    /// See [`Hidden::binder`](super::Hidden::binder).
+    pub binder: &'c Lifetime,
     /// Whether the object implements `Upgrade`, which it does unless there is `partial`.
     pub upgradable: bool,
     /// Whether the struct has the option `default`.
@@ -242,11 +244,26 @@ impl FieldIr {
                 };
                 Value::Converted(Box::new(Conversion {
                     downgrade: functions.object.unwrap_or_else(|| {
-                        traits.bounded_function(
+                        let mut from = traits.bounded_function(
                             &Object,
                             pq! { ::core::convert::From<#Type> },
                             "from",
-                        )
+                        );
+                        // If the user has not written any function, there has to be a `From`
+                        // for both directions, and the compiler reports an error at the field
+                        // if one is missing. If the user has written the conversion into the
+                        // subject, the other direction is optional. The bound then gets a
+                        // `for<'v>`, so that a missing `From` is no error, and the subject just
+                        // does not implement `Downgrade`. See `Hidden::binder`.
+                        if fallible || upgrade.is_some() {
+                            let binder = context.binder;
+                            from.bounds = from
+                                .bounds
+                                .into_iter()
+                                .map(|bound| pq! { for<#binder> #bound })
+                                .collect();
+                        }
+                        from
                     }),
                     upgrade: upgrade.unwrap_or_else(|| {
                         let mut from = if fallible {

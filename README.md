@@ -227,8 +227,8 @@ retain its changes against the current one.
 - **Names and attributes:** rename generated types and fields; select inherited
   attributes or supply derives just for the patch.
 - **Field behavior:** skip unmanaged fields, use upgrade defaults, map values to
-  other types through `From` or your own functions, or use `flatten` for fields
-  that are always supplied.
+  other types through `From` or your own functions, in both directions or only
+  into the subject, or use `flatten` for fields that are always supplied.
 - **Fallible conversions:** parse raw object fields into subject types with
   `with(try_from = ...)`; upgrading reports every failure, and `try_load` applies
   nothing unless all of them succeed.
