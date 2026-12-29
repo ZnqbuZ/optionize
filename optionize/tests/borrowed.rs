@@ -596,7 +596,7 @@ fn a_generic_parent_borrows_a_generic_child() {
     let raw = OuterRaw {
         inner: Some(InnerRaw { value: Some(3u8) }),
     };
-    let mut outer: Outer<u8> = (&raw).upgrade().unwrap();
+    let mut outer = (&raw).upgrade().unwrap();
     assert_eq!(outer.inner.value, 3);
     outer.load(&OuterRaw {
         inner: Some(InnerRaw { value: Some(4u8) }),
@@ -628,6 +628,6 @@ fn a_nested_subject_borrows_through_the_parents_lifetime() {
             name: Some("child".into()),
         }),
     };
-    let parent: Parent<'_> = (&raw).upgrade().unwrap();
+    let parent = (&raw).upgrade().unwrap();
     assert_eq!((parent.label, parent.child.name), ("parent", "child"));
 }

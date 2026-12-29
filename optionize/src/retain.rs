@@ -55,8 +55,6 @@ pub trait Retain<Subject, Descriptor: Schema<Subject> = Self>: Schema<Subject, D
 
 #[cfg(test)]
 mod tests {
-    extern crate alloc;
-
     use alloc::string::String;
 
     use super::*;

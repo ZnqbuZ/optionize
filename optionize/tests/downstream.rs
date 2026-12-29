@@ -76,7 +76,7 @@ fn generated_mappings_run_every_operation() {
 
     let mut patch: ConfigOptional<u8> = config.downgrade();
     patch.retries = None;
-    let config: Config<u8> = patch.upgrade().unwrap();
+    let config = patch.upgrade().unwrap();
     assert_eq!(config.retries, 3);
     assert_eq!(config.data, 0);
     assert_eq!(config.timeout, Seconds(9));
@@ -89,7 +89,7 @@ fn conversion_functions_run_in_both_directions() {
     }
     .downgrade();
     assert_eq!(patch, IntervalOptional { every: Some(2) });
-    let interval: Interval = patch.upgrade().unwrap();
+    let interval = patch.upgrade().unwrap();
     assert_eq!(interval.every.as_secs(), 2);
 }
 
@@ -117,7 +117,7 @@ fn fields_may_have_names_that_are_keywords_in_a_later_edition() {
 
 #[test]
 fn struct_defaults_fill_missing_fields() {
-    let limits: Limits = LimitsOptional {
+    let limits = LimitsOptional {
         connections: None,
         retries: None,
     }
@@ -135,7 +135,7 @@ fn struct_defaults_fill_missing_fields() {
 
 #[test]
 fn tuple_and_external_mappings_run_every_operation() {
-    let pair: Pair = PairOptional(Some(1), Some("one".into())).upgrade().unwrap();
+    let pair = PairOptional(Some(1), Some("one".into())).upgrade().unwrap();
     assert_eq!(pair, Pair(1, "one".into()));
     assert!(PairOptional(None, None).validate().is_err());
 
@@ -152,11 +152,11 @@ fn tuple_and_external_mappings_run_every_operation() {
     peer.load(patch);
     assert_eq!(peer.weight, None);
     let patch: PeerPatch = peer.downgrade();
-    let peer: Peer = patch.upgrade().unwrap();
+    let peer = patch.upgrade().unwrap();
     assert_eq!(peer.address, "localhost");
 
     let patch: WirePatch = Wire { value: 4 }.downgrade();
     assert_eq!(patch.value, Some(4));
-    let wire: Wire = patch.upgrade().unwrap();
+    let wire = patch.upgrade().unwrap();
     assert_eq!(wire, Wire { value: 4 });
 }

@@ -265,10 +265,10 @@ fn missing_converted_fields_fail_validation() {
 #[test]
 fn converted_fields_accept_upgrade_defaults() {
     // The default produces the subject's type, and only supplied values convert.
-    let subject: Defaulted = DefaultedOptional { timeout: None }.upgrade().unwrap();
+    let subject = DefaultedOptional { timeout: None }.upgrade().unwrap();
     assert_eq!(subject.timeout, Duration::from_secs(1));
 
-    let subject: Defaulted = DefaultedOptional {
+    let subject = DefaultedOptional {
         timeout: Some(Seconds(9)),
     }
     .upgrade()
@@ -341,7 +341,7 @@ fn converted_fields_do_not_require_subject_comparison() {
     }));
     assert_eq!(patch.payload.as_deref(), Some("node"));
 
-    let subject: Wrapped = patch.upgrade().unwrap();
+    let subject = patch.upgrade().unwrap();
     assert_eq!(subject.payload.0, "node");
 }
 

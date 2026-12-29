@@ -1,3 +1,5 @@
+use core::error::Error;
+
 /// Patches a subject in two steps, so that a patch that fails leaves the subject unchanged.
 ///
 /// The first step, [`stage`](Self::stage), does everything that can fail, but does not write
@@ -17,7 +19,7 @@ pub trait TryPatch<Subject>: Sized {
     /// Each error must be `Send + Sync + 'static`, because the parent of a nested object stores
     /// it as the source of its own error. The collection itself may borrow. The same applies to
     /// [`Upgrade::UpgradeErrors`](crate::Upgrade::UpgradeErrors).
-    type PatchErrors: IntoIterator<Item: core::error::Error + Send + Sync + 'static>;
+    type PatchErrors: IntoIterator<Item: Error + Send + Sync + 'static>;
 
     /// Prepares the patch, without changing any subject.
     fn stage(self) -> Result<Self::Staged, Self::PatchErrors>;

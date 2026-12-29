@@ -55,8 +55,8 @@ mod forbidden {
 
     #[optionized]
     #[derive(Debug, Default, PartialEq)]
-    pub(super) struct Config {
-        pub(super) value: u32,
+    pub struct Config {
+        pub value: u32,
     }
 }
 

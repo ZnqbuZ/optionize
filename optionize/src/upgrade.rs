@@ -1,3 +1,5 @@
+use core::error::Error;
+
 /// Turns an object into the complete subject, if no required field is missing.
 ///
 /// The macro implements this trait for the object unless the struct has the option `partial`
@@ -119,7 +121,7 @@ pub trait Upgrade<Subject>: Sized {
     ///
     /// Each error must be `Send + Sync + 'static`, because the parent of a nested object stores
     /// it as the source of its own error. The collection itself may borrow.
-    type UpgradeErrors: IntoIterator<Item: core::error::Error + Send + Sync + 'static>;
+    type UpgradeErrors: IntoIterator<Item: Error + Send + Sync + 'static>;
 
     /// Checks that no required field is missing, neither here nor in a nested object. Returns
     /// an error for each field that is.

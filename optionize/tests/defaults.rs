@@ -606,5 +606,5 @@ fn struct_defaults_without_dependent_fields_are_never_called() {
     .unwrap();
     assert!(covered.flag);
     assert_eq!(covered.value, 1);
-    let _: Unit = UnitOptional.upgrade().unwrap();
+    let _ = UnitOptional.upgrade().unwrap();
 }
