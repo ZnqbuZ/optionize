@@ -1,6 +1,6 @@
 //! Structs that a `macro_rules!` generates from the fragments that it is given.
 
-use optionize::{Downgrade, Load, Upgrade, optionized};
+use optionize::{Downgrade, Load, Retain, Upgrade, optionized};
 
 #[rustfmt::skip]
 macro_rules! scaled {
@@ -13,6 +13,7 @@ macro_rules! scaled {
             #[optionize(as = $Raw, with(
                 from = |raw: $Raw| <$Value>::from(raw) * 3,
                 into = |value: $Value| (value / 3) as $Raw,
+                eq = |value, raw| *value == <$Value>::from(*raw) * 3,
             ))]
             converted: $Value,
         }
@@ -39,6 +40,7 @@ fn functions_and_their_types_may_be_fragments() {
             converted: 15,
         }
     );
+    assert!(!patch(5).retain(&scaled));
 
     scaled.load(patch(4));
     assert_eq!(scaled.converted, 12);

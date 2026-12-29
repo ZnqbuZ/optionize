@@ -60,6 +60,13 @@ impl Managed {
         }
     }
 
+    /// Returns the conversions of the field and its function in `with(eq = ...)`, if it has
+    /// one.
+    pub fn comparison(&self) -> Option<(&Conversion, &Bounded<Expr>)> {
+        let conversion = self.conversion()?;
+        Some((conversion, conversion.eq.as_ref()?))
+    }
+
     /// Returns whether the field can cause an error when an object is staged or upgraded. If
     /// so, the generated code stores its value as an `Option` at first; see
     /// `Mapping::collect_errors`.
@@ -93,6 +100,9 @@ pub struct Conversion {
     pub upgrade: Bounded<Expr>,
     /// Whether `upgrade` returns a `Result`.
     pub fallible: bool,
+    /// The function in `with(eq = ...)`. It returns whether a value of the annotated field and
+    /// a value of the `as` type are equal.
+    eq: Option<Bounded<Expr>>,
 }
 
 /// How upgrading fills a field for which the object has no value.
@@ -324,6 +334,7 @@ impl FieldIr {
                         from
                     }),
                     fallible,
+                    eq: with.eq,
                     Object,
                 }))
             }

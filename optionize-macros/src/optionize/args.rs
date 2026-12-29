@@ -110,7 +110,8 @@ impl StructArgs {
 ///
 /// `from` converts the `as` type into the type of the annotated field, and `into` converts the
 /// type of the field into the `as` type. `try_from` and `try_into` do the same, but return a
-/// `Result`; if no function is given for them, the conversion uses `TryFrom`.
+/// `Result`; if no function is given for them, the conversion uses `TryFrom`. `eq` compares a
+/// value of the field's type, its first argument, with a value of the `as` type.
 #[derive(Debug, Default, FromMeta)]
 #[darling(default)]
 pub struct WithArgs {
@@ -118,6 +119,7 @@ pub struct WithArgs {
     pub into: Option<Bounded<Expr>>,
     pub try_from: Option<KeyedValue<Override<Bounded<Expr>>>>,
     pub try_into: Option<KeyedValue<Override<Bounded<Expr>>>>,
+    pub eq: Option<Bounded<Expr>>,
 }
 
 #[derive(Debug, Default, FromAttributes)]
@@ -179,10 +181,11 @@ impl FieldArgs {
                 && with.into.is_none()
                 && with.try_from.is_none()
                 && with.try_into.is_none()
+                && with.eq.is_none()
             {
                 errors.push(
                     darling::Error::custom(
-                        "`with` requires `from`, `into`, `try_from`, or `try_into`",
+                        "`with` requires `from`, `into`, `try_from`, `try_into`, or `eq`",
                     )
                     .with_span(&with.span()),
                 );

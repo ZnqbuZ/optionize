@@ -64,6 +64,7 @@ mod levels {
         #[optionize(as = u8, with(
             try_from = |raw| { parse(raw); let Raw = raw; return parse(Raw); },
             into = |value: u32| { parse(1); let Value = value; return Value as u8; },
+            eq = |value, raw| { parse(1); let Raw = *raw; return u32::from(Raw) == *value; },
         ))]
         pub converted: u32,
     }
@@ -71,7 +72,7 @@ mod levels {
 
 #[test]
 fn functions_follow_the_lint_levels_next_to_them() {
-    use optionize::{Downgrade, Upgrade};
+    use optionize::{Downgrade, Retain, Upgrade};
 
     let patch = levels::OnStructOptional {
         value: None,
@@ -88,6 +89,10 @@ fn functions_follow_the_lint_levels_next_to_them() {
     };
     let baseline = patch.upgrade().unwrap();
     assert_eq!(baseline.value, 5);
-    let patch = levels::OnFields { ..baseline }.downgrade();
+    let mut patch = levels::OnFields { ..baseline }.downgrade();
     assert_eq!(patch.converted, Some(3));
+    assert!(!patch.retain(&levels::OnFields {
+        value: 5,
+        converted: 3,
+    }));
 }

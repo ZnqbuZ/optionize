@@ -1,7 +1,7 @@
 use proc_macro2::TokenStream;
 
 use crate::optionize::common::pqs;
-use crate::optionize::mapping::{Mapping, Side, Types, Value};
+use crate::optionize::mapping::{Mapping, Side, Sides, Types, Value};
 use crate::optionize::utils::span;
 
 impl Mapping {
@@ -55,8 +55,28 @@ impl Mapping {
                             let Baseline = baseline.pick(Type, Nest);
                             Some(q! { !<#Nest as #krate::__private::field::Retain<#index, #Type, #Baseline>>::__optionize_retain(value, baseline) })
                         }
-                        // The two values have different types, so they cannot be compared.
-                        Value::Converted(_) => None,
+                        Value::Converted(_) => field.managed.comparison().map(|(conversion, eq)| match baseline {
+                            Side::Object => equal,
+                            Side::Subject => field.call(
+                                &eq.code,
+                                {
+                                    let (Own, Other) = Sides {
+                                        subject: Type,
+                                        object: &conversion.Object,
+                                    }
+                                    .relative(self.side);
+                                    q! { fn(&#Own, &#Other) -> bool }
+                                },
+                                {
+                                    let (own, other) = Sides {
+                                        subject: q! { baseline },
+                                        object: q! { &*value },
+                                    }
+                                    .relative(self.side);
+                                    q! { #own, #other }
+                                },
+                            ),
+                        }),
                     }
                 };
                 let member = &field.member.object;
@@ -114,7 +134,20 @@ impl Mapping {
                                 for<#binder> #Nest: #krate::__private::field::Retain<#index, #Type, #Baseline>
                             }]
                         }
-                        Value::Converted(_) => Vec::new(),
+                        // If the baseline is another object, both values have the type of the
+                        // object, and are compared with `PartialEq`. If the baseline is the
+                        // subject, they have different types, and are compared with the
+                        // function in `with(eq = ...)`.
+                        Value::Converted(_) => match field.managed.comparison() {
+                            Some((conversion, with)) => {
+                                let Object = &conversion.Object;
+                                baseline.pick(
+                                    with.bounds.clone(),
+                                    vec![pqs! { span => for<#binder> #Object: #PartialEq }],
+                                )
+                            }
+                            None => Vec::new(),
+                        },
                     }
                 }),
                 q! {

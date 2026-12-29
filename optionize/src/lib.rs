@@ -729,6 +729,41 @@
 //! let _ = Config { timeout: Duration::ZERO }.downgrade(); // `u64: From<Duration>` does not exist.
 //! ```
 //!
+//! ### Comparing converted fields
+//!
+//! The two sides of a converted field have different types, so [`Retain::retain`]
+//! cannot tell whether an update is redundant and keeps it. `with(eq = function)`
+//! compares them: the function takes a reference to a value of the field and one to a value
+//! of the `as` type, like [`PartialEq::eq`] of the field's type, and returns whether they
+//! are equal. When the baseline is another object,
+//! the two object values are compared with `PartialEq` instead; if their type lacks it,
+//! the patch can still be compared with the subject.
+//!
+//! ```rust
+//! use core::time::Duration;
+//! use optionize::{optionized, Downgrade, Retain};
+//!
+//! #[optionized]
+//! #[derive(Clone)]
+//! struct Config {
+//!     name: String,
+//!     #[optionize(as = u64, with(
+//!         from = Duration::from_secs,
+//!         into = |timeout| timeout.as_secs(),
+//!         eq = |timeout, seconds| timeout.as_secs() == *seconds,
+//!     ))]
+//!     timeout: Duration,
+//! }
+//!
+//! let current = Config { name: "node".into(), timeout: Duration::from_secs(30) };
+//! let mut patch = current.clone().downgrade::<ConfigOptional>();
+//! assert!(!patch.retain(&current)); // Nothing changes.
+//!
+//! let mut patch = ConfigOptional { name: Some("node".into()), timeout: Some(60) };
+//! assert!(patch.retain(&current));
+//! assert_eq!((patch.name, patch.timeout), (None, Some(60)));
+//! ```
+//!
 //! ### Fallible conversions
 //!
 //! `with(try_from = function)` converts the object's value into the subject's and
@@ -1045,8 +1080,8 @@
 //!
 //! `retain` works when the compared fields implement `PartialEq`. The subject itself need
 //! not implement `PartialEq`. Nested patches compare their fields recursively, and
-//! skipped fields do not participate. Converted fields keep their
-//! updates, since their two sides have different types.
+//! skipped fields do not participate. Converted fields only do
+//! [with a function to compare them](#comparing-converted-fields).
 //! Equality follows each field's `PartialEq` implementation; for example, a floating
 //! point `NaN` compares unequal to itself and remains in the patch.
 //!
@@ -1387,6 +1422,11 @@ extern crate self as optionize;
 ///   `Result` and failures become `ErrorKind::Convert`; the bare form uses `TryFrom`. The object
 ///   then implements only `TryPatch`. With `subject = ...`, spell it `try_into`. The direction
 ///   used by downgrading cannot be fallible, and each `try_` option excludes its plain one.
+/// - `with(eq = function)`: Lets `retain` compare an `as` field, whose updates are otherwise
+///   always kept. Like the others, the function is relative to this field: it is of type
+///   `fn(&Field, &As) -> bool`, such as `PartialEq::eq` if there is one between the two types.
+///   If the baseline is another object, both values have the `as` type and are compared with
+///   `PartialEq` instead.
 ///
 /// ## Field Visibility
 /// The generated struct and its fields **strictly retain the visibility** of the original struct and its fields.

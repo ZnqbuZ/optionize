@@ -33,7 +33,7 @@ pub trait Retain<Subject> {
 /// - A flattened field cannot become `None` and keeps its value, but does not count as a
 ///   remaining update.
 /// - A nested object is compared field by field, and becomes `None` if no update remains in it.
-/// - A converted field always keeps its update.
+/// - A converted field always keeps its update, unless `with(eq = ...)` says how to compare it.
 /// - Skipped fields are ignored.
 ///
 /// Neither the baseline nor the patch is cloned.
