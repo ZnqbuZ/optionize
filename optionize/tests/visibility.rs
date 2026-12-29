@@ -1,4 +1,4 @@
-use optionize::{Downgrade, Load, Retain, Upgrade};
+use optionize::{Downgrade, Load, Retain, Upgrade, optionized};
 
 pub mod models {
     use optionize::optionized;
@@ -141,4 +141,23 @@ fn retain_supports_private_nested_fields_of_public_subjects() {
     assert!(changed.retain(&baseline));
     baseline.load(changed);
     assert_eq!(baseline.values(), (7, 6));
+}
+
+/// The macro is on the object, which is more visible than the subject.
+#[test]
+fn public_objects_can_have_private_subjects() {
+    struct Config {
+        port: u16,
+    }
+
+    #[optionized]
+    #[optionize(subject = Config)]
+    pub struct ConfigPatch {
+        port: Option<u16>,
+    }
+
+    let mut config = Config { port: 1 };
+    config.load(ConfigPatch { port: Some(2) });
+    assert_eq!(config.port, 2);
+    assert_eq!(config.downgrade().upgrade().unwrap().port, 2);
 }

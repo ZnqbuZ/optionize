@@ -39,9 +39,6 @@ pub struct Mapping {
     pub params: Params,
     /// Whether the annotated struct is the subject or the object.
     pub side: Side,
-    /// Whether a parent can nest the struct with `nest` alone, without the type on the other
-    /// side. This is the case if the macro declares the struct.
-    pub nestable: Sides<bool>,
     pub ownership: Ownership,
     pub fields: Vec<FieldIr>,
     pub hidden: Hidden,
@@ -360,17 +357,6 @@ impl Mapping {
             krate: krate.clone(),
             span,
             side,
-            nestable: Sides {
-                subject: side == Side::Subject,
-                // The object can get another `#[optionized]` through `attrs(...)`. If that one
-                // has a `subject = Other`, the object belongs to two subjects, but it can only
-                // tell a parent one of them. This is `Other` then, because the other
-                // `#[optionized]` does not know about this mapping, and implements the trait in
-                // any case.
-                object: !has_object
-                    && !StructArgs::from_attributes(&item.attrs)
-                        .is_ok_and(|args| args.subject.is_some()),
-            },
             declarations: {
                 // The subject keeps its attributes `#[optionize(...)]`, which `Helper` declares.
                 // The object has none.

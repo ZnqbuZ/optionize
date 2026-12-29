@@ -1,5 +1,5 @@
-//! `nest` without a type. The macro then uses the struct on the other side of the mapping that
-//! the nested struct belongs to.
+//! Which struct `nest` refers to: the one that it names, or without a type, the object of the
+//! nested struct.
 
 use optionize::{Downgrade, Load, Merge, Retain, TryLoad, Upgrade, optionized};
 
@@ -172,97 +172,8 @@ fn existing_objects_need_no_type() {
     assert_eq!(service.address.port, 2);
 }
 
-/// With `subject = ...`, the annotated struct is the object, and `nest` finds the subject that
-/// the nested object declares.
-#[test]
-fn external_subjects_need_no_type() {
-    mod external {
-        #[derive(Debug, PartialEq)]
-        pub struct Endpoint {
-            pub port: u16,
-        }
-        #[derive(Debug, PartialEq)]
-        pub struct Service {
-            pub address: Endpoint,
-            pub fallback: Endpoint,
-        }
-    }
-
-    #[optionized]
-    #[optionize(subject = external::Endpoint)]
-    struct Endpoint {
-        port: Option<u16>,
-    }
-    #[optionized]
-    #[optionize(subject = external::Service)]
-    struct Service {
-        #[optionize(nest)]
-        address: Option<Endpoint>,
-        #[optionize(flatten, nest)]
-        fallback: Endpoint,
-    }
-
-    let mut service = external::Service {
-        address: external::Endpoint { port: 1 },
-        fallback: external::Endpoint { port: 2 },
-    };
-    service.load(Service {
-        address: Some(Endpoint { port: Some(3) }),
-        fallback: Endpoint { port: None },
-    });
-    assert_eq!(service.address.port, 3);
-    assert_eq!(service.fallback.port, 2);
-}
-
-/// The nested objects are generated, but the parent is not annotated, so its patch is declared
-/// with `subject = ...`.
-#[test]
-fn generated_objects_know_their_subject() {
-    #[derive(Debug, PartialEq)]
-    struct Service {
-        address: Address,
-        fallback: Option<Address>,
-        backup: Address,
-    }
-
-    #[optionized]
-    #[optionize(subject = Service)]
-    struct ServicePatch {
-        #[optionize(nest)]
-        address: Option<wire::EndpointPatch<u16>>,
-        #[optionize(nest)]
-        fallback: Option<Option<wire::EndpointPatch<u16>>>,
-        #[optionize(flatten, nest)]
-        backup: wire::EndpointPatch<u16>,
-    }
-
-    let patch = |port| wire::EndpointPatch { port };
-    let mut service = ServicePatch {
-        address: Some(patch(Some(1))),
-        fallback: Some(None),
-        backup: patch(Some(2)),
-    }
-    .upgrade()
-    .unwrap();
-    service
-        .try_load(ServicePatch {
-            address: None,
-            fallback: Some(Some(patch(Some(3)))),
-            backup: patch(None),
-        })
-        .unwrap();
-    assert_eq!(
-        service,
-        Service {
-            address: wire::Endpoint { port: 1 },
-            fallback: Some(wire::Endpoint { port: 3 }),
-            backup: wire::Endpoint { port: 2 },
-        }
-    );
-}
-
-/// `attrs` adds a second `#[optionized]`, so the generated object is itself a subject. What `nest`
-/// finds then depends on the parent.
+/// `attrs` adds a second `#[optionized]`, so the generated object is itself a subject. It can be
+/// nested as either of the two.
 #[test]
 fn a_struct_can_be_a_subject_and_an_object() {
     #[optionized]
@@ -279,7 +190,7 @@ fn a_struct_can_be_a_subject_and_an_object() {
     #[optionized]
     #[optionize(subject = Parent)]
     struct Patch {
-        #[optionize(nest)]
+        #[optionize(nest = Child)]
         child: Option<ChildOptional>,
     }
     let child = ChildOptional { port: Some(1) };
@@ -306,7 +217,7 @@ fn a_struct_can_be_a_subject_and_an_object() {
 }
 
 /// `attrs` adds a second `#[optionized]` to an object, which gives it a second subject. `nest`
-/// finds the subject of the last `#[optionized]`.
+/// says which of them the field has.
 #[test]
 fn an_object_can_have_two_subjects() {
     #[derive(Debug, PartialEq)]
@@ -343,9 +254,9 @@ fn an_object_can_have_two_subjects() {
     struct ParentPatch {
         #[optionize(nest = First)]
         first: Option<FirstOptional>,
-        #[optionize(nest)]
+        #[optionize(nest = Second)]
         generated: Option<FirstOptional>,
-        #[optionize(nest)]
+        #[optionize(nest = Second)]
         declared: Option<Patch>,
     }
     let parent = ParentPatch {

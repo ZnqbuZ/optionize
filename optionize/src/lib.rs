@@ -1034,9 +1034,8 @@
 //! annotation, but its fields have to be visible to the object. Declare ordinary object
 //! fields as `Option<Value>` yourself; type aliases for `Option` also work.
 //! Flattened fields retain their declared types. In this direction, a field's `name`
-//! selects the **subject** field, and `nest` stands for the nested **subject** type. It
-//! needs no type if the nested object declares its subject with `subject = ...`, as
-//! `EndpointPatch` does here, or if `#[optionized]` has generated the nested object.
+//! selects the **subject** field, and `nest` always needs a type, which is that of the
+//! field in the **subject**.
 //!
 //! ```rust
 //! use optionize::{optionized, Load, Downgrade, Upgrade, Retain};
@@ -1055,7 +1054,7 @@
 //!     #[optionize(name = "enabled")]
 //!     active: Option<bool>,
 //!     data: Option<Value>,
-//!     #[optionize(nest)]
+//!     #[optionize(nest = model::Endpoint)]
 //!     endpoint: Option<EndpointPatch>,
 //! }
 //!
@@ -1550,8 +1549,8 @@ extern crate self as optionize;
 ///   `Merge` and `TryPatch` (and `Upgrade` when upgrading is enabled); the parent implements
 ///   `Patch` only when the nested object does, and `Downgrade` only when the nested subject does. Without a type, the nested object is
 ///   the one that the field's type declares with `#[optionized]`. With `subject = ...`, the
-///   declared field already supplies the object type, so `nest` stands for the nested subject:
-///   the one that the object declares, or the type written here.
+///   declared field already supplies the object type, so `nest` always needs a type, which is
+///   that of the field in the subject.
 ///   A written type needs its generic arguments. In strings, `{}` is replaced with the
 ///   annotated struct's name.
 ///   A field of type `Option<Child>` nests `Option<ChildOptional>`, whose patch may also clear
@@ -1613,7 +1612,7 @@ pub mod __private {
     pub use optionize_macros::{Helper, Prepare, discard, expand};
 
     pub use crate::error::Failures;
-    pub use crate::types::{Object, Optional, Subject};
+    pub use crate::types::{Optional, Subject};
 
     pub mod field {
         pub use crate::field::{Clone, Default, From, PartialEq, TryFrom};

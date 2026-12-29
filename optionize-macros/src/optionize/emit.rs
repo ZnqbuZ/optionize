@@ -15,7 +15,7 @@ use proc_macro2::{Ident, Span, TokenStream};
 use syn::punctuated::Punctuated;
 use syn::{Generics, WhereClause, WherePredicate};
 
-use super::mapping::{FieldIr, Mapping, Ownership, Types, Value};
+use super::mapping::{FieldIr, Mapping, Ownership, Side, Types, Value};
 use super::utils::span;
 use field::FieldView;
 
@@ -44,30 +44,21 @@ impl Mapping {
     pub fn emit(&self) -> TokenStream {
         span!(self.span);
         let impls = [
-            // `Subject` and `Object`, which tell the parent of a nested struct what is on the
-            // other side of its mapping.
-            {
-                let krate = &self.krate;
-                let Types {
-                    Subject, Object, ..
-                } = &self.types;
-                let subject = self.nestable.subject.then(|| {
-                    (
+            // `Subject`, which tells the parent of a nested struct which object belongs to it.
+            match self.side {
+                Side::Subject => {
+                    let krate = &self.krate;
+                    let Types {
+                        Subject, Object, ..
+                    } = &self.types;
+                    self.implement(
+                        &self.params.base,
                         q! { #krate::__private::Subject for #Subject },
+                        [],
                         q! { type Object = #Object; },
                     )
-                });
-                let object = self.nestable.object.then(|| {
-                    (
-                        q! { #krate::__private::Object for #Object },
-                        q! { type Subject = #Subject; },
-                    )
-                });
-                subject
-                    .into_iter()
-                    .chain(object)
-                    .map(|(header, body)| self.implement(&self.params.base, header, [], body))
-                    .collect()
+                }
+                Side::Object => TokenStream::new(),
             },
             self.merge(),
             self.try_patch(),
