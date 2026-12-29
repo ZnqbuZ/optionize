@@ -163,15 +163,15 @@ fn the_same_raw_patch_applies_to_two_subjects() {
 }
 
 #[optionized]
-#[optionize(name = "&{}Raw", default = |object| Defaulted {
+#[optionize(name = "&{}Raw", default(|object| Defaulted {
     label: "unused".into(),
     host: "fallback".into(),
     port: object.retries.map_or(0, u16::from),
     retries: 0,
-})]
+}))]
 #[derive(Debug, PartialEq)]
 struct Defaulted {
-    #[optionize(default = |object| object.host_name())]
+    #[optionize(default(|object| object.host_name()))]
     label: String,
     host: String,
     port: u16,

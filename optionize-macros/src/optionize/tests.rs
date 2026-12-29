@@ -141,7 +141,7 @@ fn defaults_require_upgrading() {
         let messages = errors(quote! {
             #[optionize(#partial)]
             struct Config<Value> {
-                #[optionize(default = |_| 1)]
+                #[optionize(default = 1)]
                 value: u32,
                 #[optionize(skip, default)]
                 other: Value,
@@ -168,7 +168,7 @@ fn defaults_require_upgrading() {
     let output = parse(quote! {
         #[optionize(partial(upgradable), default)]
         struct Config {
-            #[optionize(default = |_| 1)]
+            #[optionize(default = 1)]
             value: u32,
             #[optionize(skip, default)]
             other: u32,

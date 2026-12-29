@@ -8,7 +8,7 @@ macro_rules! scaled {
         #[optionized]
         #[derive(Debug, PartialEq)]
         struct $Name {
-            #[optionize(default = $default)]
+            #[optionize(default($default))]
             named: $Value,
             #[optionize(as = $Raw, with(
                 from = |raw: $Raw| <$Value>::from(raw) * 3,
@@ -60,27 +60,29 @@ macro_rules! three {
 }
 
 macro_rules! defaults {
-    ($Name:ident, $default:expr) => {
+    ($Name:ident, $default:expr, $value:expr) => {
         #[optionized]
         #[derive(Debug, PartialEq)]
         struct $Name {
-            #[optionize(default = $default)]
+            #[optionize(default($default))]
             fragment: u32,
-            #[optionize(default = three!())]
+            #[optionize(default(three!()))]
             expanded: u32,
-            #[optionize(default = { three!() })]
+            #[optionize(default({ three!() }))]
             block: u32,
-            #[optionize(default = move |_| 3)]
+            #[optionize(default(move |_| 3))]
             moved: u32,
+            #[optionize(default = $value)]
+            value: u32,
             #[optionize(as = u8, with(from = pick(true), into = |value| value as u8))]
             called: u32,
         }
     };
 }
 
-defaults!(Defaults, |_| 3);
+defaults!(Defaults, |_| 3, 1 + 2);
 
-/// `default = ...` accepts any expression that is a function of the right type, not only a path
+/// `default(...)` accepts any expression that is a function of the right type, not only a path
 /// or a closure.
 #[test]
 fn functions_may_be_any_expression() {
@@ -89,6 +91,7 @@ fn functions_may_be_any_expression() {
         expanded: None,
         block: None,
         moved: None,
+        value: None,
         called: Some(5),
     };
     let expected = Defaults {
@@ -96,6 +99,7 @@ fn functions_may_be_any_expression() {
         expanded: 3,
         block: 3,
         moved: 3,
+        value: 3,
         called: 10,
     };
     assert_eq!(patch.upgrade().unwrap(), expected);

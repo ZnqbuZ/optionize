@@ -43,7 +43,7 @@ pub struct Config<'a, Data: Default> {
     pub fallback: Endpoint,
     #[optionize(as = u64)]
     pub timeout: Seconds,
-    #[optionize(default = |_| 3)]
+    #[optionize(default = 3)]
     pub retries: u8,
     #[optionize(skip)]
     pub data: Data,
@@ -68,7 +68,7 @@ pub struct Snapshot {
 #[derive(Debug, PartialEq)]
 pub struct Limits {
     pub connections: u32,
-    #[optionize(default = |_| 3)]
+    #[optionize(default = 3)]
     pub retries: u8,
     #[optionize(skip)]
     pub burst: u32,

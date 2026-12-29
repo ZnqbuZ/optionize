@@ -127,7 +127,7 @@ fn attributes_accumulate_derives_and_expand_name_templates() {
 #[optionize(partial(upgradable))]
 #[derive(Debug, PartialEq)]
 struct Skipped {
-    #[optionize(skip, default = |_| 42)]
+    #[optionize(skip, default = 42)]
     cached: u32,
     #[optionize(skip)]
     label: String,
@@ -167,7 +167,7 @@ fn skip_evaluates_defaults_only_when_upgrade_succeeds() {
     #[optionized]
     #[optionize(partial(upgradable))]
     struct Config {
-        #[optionize(skip, default = |_| Connection(CONSTRUCTIONS.fetch_add(1, Ordering::SeqCst)))]
+        #[optionize(skip, default = Connection(CONSTRUCTIONS.fetch_add(1, Ordering::SeqCst)))]
         connection: Connection,
         enabled: bool,
     }

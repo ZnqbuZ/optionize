@@ -100,18 +100,22 @@
 //!
 //! Ordinary fields have no implicit defaults during upgrading: `None` is missing
 //! even when the field's type implements `Default`, unless explicitly configured
-//! with `#[optionize(default)]` or `default = callback` on the field or the struct.
+//! with `#[optionize(default)]` or `default = value` on the field or the struct.
 //! Deriving `Default` for an object makes wrapped fields `None`; flattened fields
 //! retain their type's default values and still participate in updates. It does
 //! not fill the subject's defaults.
 //!
 //! ## Upgrade defaults
 //!
-//! `default` uses the subject field's `Default::default()` when its update is
-//! absent. `default = callback` instead calls the callback with the object. This can be
-//! any expression that coerces to `fn(&Object) -> FieldType`, such as a path or a
-//! non-capturing closure. The parameter is the actual object, including when
-//! `object = ...` or `subject = ...` selects an existing type.
+//! `default` says what to use when the update of a field is absent:
+//!
+//! - `default` is the `Default::default()` of the subject's field.
+//! - `default = value` is this value, any expression of the field's type. It is evaluated
+//!   each time that the field is missing, and only then.
+//! - `default(function)` is the value that the function returns. The function is any expression
+//!   that coerces to `fn(&Object) -> FieldType`, such as a path or a non-capturing closure. It
+//!   gets a reference to the actual object, including when `object = ...` or `subject = ...`
+//!   selects an existing type.
 //!
 //! ```rust
 //! use optionize::{optionized, Upgrade};
@@ -119,30 +123,40 @@
 //! #[optionized]
 //! struct Config {
 //!     name: String,
-//!     #[optionize(default = |object| object.name.as_ref().unwrap().len())]
+//!     #[optionize(default(|object| object.name.as_ref().unwrap().len()))]
 //!     name_length: usize,
-//!     #[optionize(default = reusable)]
+//!     #[optionize(default(label))]
+//!     label: String,
+//!     #[optionize(default = true)]
 //!     reusable: bool,
+//!     #[optionize(default = 8080)]
+//!     port: u16,
 //!     #[optionize(default)]
 //!     retries: u32,
 //! }
-//! fn reusable(_: &ConfigOptional) -> bool { true }
+//! fn label(object: &ConfigOptional) -> String { format!("{:?}", object.name) }
 //!
 //! let patch = ConfigOptional {
-//!     name: Some("node".into()), name_length: None, reusable: Some(false), retries: None,
+//!     name: Some("node".into()),
+//!     name_length: None,
+//!     label: None,
+//!     reusable: Some(false),
+//!     port: None,
+//!     retries: None,
 //! };
-//! patch.validate().unwrap(); // Does not execute the callbacks.
+//! patch.validate().unwrap(); // Does not evaluate the defaults.
 //! let config = patch.upgrade().unwrap();
 //! assert_eq!(config.name_length, 4);
+//! assert_eq!(config.label, r#"Some("node")"#);
 //! assert!(!config.reusable); // A supplied false is preserved.
-//! assert_eq!(config.retries, 0);
+//! assert_eq!((config.port, config.retries), (8080, 0));
 //! ```
 //!
-//! Upgrading first validates the supplied fields. If validation fails, no default
-//! callbacks run. Otherwise, required defaults are evaluated once in declaration
+//! Upgrading first validates the supplied fields. If validation fails, no default is
+//! evaluated. Otherwise, required defaults are evaluated once in declaration
 //! order, the struct's first, before any fields are moved out of the object.
-//! Every callback sees the original patch: defaults computed for earlier fields
-//! are not written back into it. Callbacks must handle other omitted defaulted
+//! Every function sees the original patch: defaults computed for earlier fields
+//! are not written back into it. Functions must handle other omitted defaulted
 //! fields themselves.
 //!
 //! Defaults only apply during upgrading. They do not change `patch`, `load`,
@@ -153,7 +167,7 @@
 //! use optionize::{optionized, Upgrade};
 //! #[optionized]
 //! struct Config {
-//!     #[optionize(default = |_| Some("fallback".into()))]
+//!     #[optionize(default = Some("fallback".into()))]
 //!     note: Option<String>,
 //! }
 //! assert_eq!(ConfigOptional { note: None }.upgrade().unwrap().note.as_deref(), Some("fallback"));
@@ -169,7 +183,7 @@
 //! struct Endpoint { port: u16 }
 //! #[optionized]
 //! struct Config {
-//!     #[optionize(nest = EndpointOptional, default = |_| Endpoint { port: 8080 })]
+//!     #[optionize(nest = EndpointOptional, default = Endpoint { port: 8080 })]
 //!     endpoint: Endpoint,
 //! }
 //! assert_eq!(ConfigOptional { endpoint: None }.upgrade().unwrap().endpoint.port, 8080);
@@ -178,9 +192,10 @@
 //!
 //! On the struct, `default` fills every missing field without a default of its
 //! own from the subject's `Default::default()`, like Serde's container `default`.
-//! `default = callback` has the signature `fn(&Object) -> Subject`, which also
-//! suits an external subject without `Default`. The subject is built at most once,
-//! only when such a field is missing; skipped fields take their values from it too.
+//! `default = value` and `default(function)` supply the subject instead, which also
+//! suits an external one without `Default`; the function is of type
+//! `fn(&Object) -> Subject`. The subject is built at most once, only when such a field is
+//! missing; skipped fields take their values from it too.
 //!
 //! ```rust
 //! use optionize::{optionized, Upgrade};
@@ -190,7 +205,7 @@
 //! struct Config {
 //!     host: String,
 //!     port: u16,
-//!     #[optionize(default = |_| 3)]
+//!     #[optionize(default = 3)]
 //!     retries: u8,
 //! }
 //!
@@ -211,7 +226,7 @@
 //! upgrading fills missing fields. Standard defaults add `FieldType: Default`, or
 //! `Subject: Default` on the struct, only to the upgrade implementation; other
 //! operations remain available without that bound.
-//! Callbacks are infallible functions, but may panic. They should not invalidate
+//! Defaults cannot fail, but may panic. Functions should not invalidate
 //! nested objects through shared interior state: nested values are checked again
 //! when consumed, and a child that fails then is reported as an error of its field.
 //!
@@ -357,7 +372,7 @@
 //!
 //! Use `partial(upgradable)` to retain upgrading while allowing skipped fields.
 //! During upgrading, a skipped field uses its own `default`, as in
-//! `#[optionize(skip, default = callback)]`, then the struct's `default`, then
+//! `#[optionize(skip, default = value)]`, then the struct's `default`, then
 //! `Default::default()`. It follows the same initialization rules as ordinary
 //! upgrade defaults and can inspect the original object. `skip` can be combined
 //! with `default`, but not other field options.
@@ -371,7 +386,7 @@
 //!     port: u16,
 //!     #[optionize(skip)]
 //!     connections: Vec<u32>,
-//!     #[optionize(skip, default = |_| 3)]
+//!     #[optionize(skip, default = 3)]
 //!     retries: u8,
 //! }
 //!
@@ -877,7 +892,7 @@
 //! - A nested object is reached through its own borrowed implementation, so it must
 //!   be a borrowed object too: `nest = ChildRaw` requires `&ChildRaw: Upgrade<Child>`,
 //!   `TryPatch<Child>`, and, for the parent's `Patch`, `Patch<Child>`.
-//! - `default` callbacks keep the signature `fn(&Object) -> Value`, taking the owned
+//! - `default(function)` keeps the signature `fn(&Object) -> Value`, taking the owned
 //!   struct, not a reference to the reference.
 //! - The subject implements `Load<&Object>`. If you implement [`TryPatch`] for the owned
 //!   object yourself, add `impl Load<Object> for Subject {}` to load it by value.
@@ -1192,14 +1207,15 @@ extern crate self as optionize;
 ///     - Use `marked(name = my_marker)` to explicitly name the injected `PhantomData` field.
 ///     - `marked(attrs(...))` applies the same selection rules to the marker's default `#[doc(hidden)]` attribute.
 /// - `default`: During upgrading, fills every missing field without a `default` of its own,
-///   including skipped fields, from the subject's `Default::default()`. `default = callback`
-///   accepts the same functions as the field option, of type `fn(&Object) -> Subject`.
+///   including skipped fields, from the subject's `Default::default()`. `default = value`
+///   and `default(function)` supply the subject like the field option supplies the field's
+///   value; the function is of type `fn(&Object) -> Subject`.
 ///   The subject is built at most once, only when such a field is missing. With `partial`,
 ///   requires `upgradable`.
 ///
 /// ## Field-level attributes
 ///
-/// `#[optionize(name = "...", attrs(...), flatten, skip, default = callback, nest = "...", as = "...", with(...))]`
+/// `#[optionize(name = "...", attrs(...), flatten, skip, default = value, nest = "...", as = "...", with(...))]`
 ///
 /// - `name`: Renames a named field in the generated struct. Use `{}` as a placeholder for its original name.
 ///   Tuple fields cannot be renamed.
@@ -1213,14 +1229,15 @@ extern crate self as optionize;
 ///   - With `subject = ...`, declare the unmanaged subject field with its subject type;
 ///     the macro removes it from the local object.
 ///   - If skipping fields leaves a generic parameter unused in a generated object, use `marked` to consume it.
-///   - Uses the same `default` initializer as ordinary fields, implicitly defaulting to the struct's
+///   - Uses the same `default` as ordinary fields, implicitly defaulting to the struct's
 ///     `default`, or else `Default::default()`.
 /// - `default`: Fills a missing field during upgrading with its subject type's `Default::default()`,
 ///   taking precedence over the struct's `default`.
-///   `default = callback` calls any expression that coerces to `fn(&Object) -> FieldType`
-///   instead, such as a path or a non-capturing closure.
-///   Skipped fields always use the initializer. Callbacks run after initial validation, before any
-///   fields are moved, and see the original object. Explicit clears never trigger defaults.
+///   `default = value` uses any expression of this type instead. `default(function)` calls any
+///   expression that coerces to `fn(&Object) -> FieldType`, such as a path or a non-capturing
+///   closure.
+///   Skipped fields always use the default. Defaults are evaluated after initial validation, before
+///   any fields are moved, and functions see the original object. Explicit clears never trigger defaults.
 ///   Defaults do not affect patching, merging, or retaining. They cannot be combined with
 ///   `flatten`, and require `upgradable` with `partial` on the struct.
 /// - `nest = Type` or `nest = "Type"`: Delegates this field to a nested object that implements

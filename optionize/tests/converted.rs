@@ -45,7 +45,7 @@ struct ConvertedPatch {
 #[optionized]
 #[derive(Debug, PartialEq)]
 struct Defaulted {
-    #[optionize(as = Seconds, default = |_| Duration::from_secs(1))]
+    #[optionize(as = Seconds, default = Duration::from_secs(1))]
     timeout: Duration,
 }
 

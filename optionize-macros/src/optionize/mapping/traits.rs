@@ -3,6 +3,7 @@ use proc_macro2::{Ident, Span, TokenStream};
 use quote::ToTokens;
 use syn::{Expr, Path};
 
+use crate::optionize::args::DefaultArg;
 use crate::optionize::common::{Bounded, Crate};
 use crate::optionize::utils::span;
 
@@ -42,15 +43,18 @@ impl Traits {
 
     /// Returns the function that computes the default for a `Type`. This is the
     /// function in the option `default`, or `Default::default` if the option has no value.
-    pub fn default(&self, Type: impl ToTokens, default: Override<Bounded<Expr>>) -> Bounded<Expr> {
+    pub fn default(&self, Type: impl ToTokens, default: Override<DefaultArg>) -> Bounded<Expr> {
         span!(self.span);
-        default.unwrap_or_else(|| {
-            let Bounded { bounds, code } =
-                self.bounded_function(Type, pq! { ::core::default::Default }, "default");
-            Bounded {
-                bounds,
-                code: pq! { |_| #code() },
-            }
-        })
+        default.explicit().map_or_else(
+            || {
+                let Bounded { bounds, code } =
+                    self.bounded_function(Type, pq! { ::core::default::Default }, "default");
+                Bounded {
+                    bounds,
+                    code: pq! { |_| #code() },
+                }
+            },
+            |DefaultArg(function)| function,
+        )
     }
 }

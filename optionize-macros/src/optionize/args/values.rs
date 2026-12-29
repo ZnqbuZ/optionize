@@ -6,7 +6,7 @@ use syn::parse::Parse;
 use syn::spanned::Spanned;
 use syn::{Expr, ExprLit, Lit, LitStr, Meta, Result};
 
-use crate::optionize::common::reread;
+use crate::optionize::common::{Bounded, pqs, reread};
 use crate::optionize::utils::format;
 
 /// The value of an option, with the span of its key. The key is `default` in `default = ...`,
@@ -103,5 +103,21 @@ impl<Parsed: Parse> TypeArg<Parsed> {
             Self::Pattern(pattern) => pattern.parse(),
             Self::Direct(Type) => Ok(Type),
         }
+    }
+}
+
+/// The function in `default(function)`, which computes the default from the object.
+/// `default = value` is turned into the function `|_| value`.
+#[derive(Debug)]
+pub struct DefaultArg(pub Bounded<Expr>);
+
+impl FromMeta for DefaultArg {
+    fn from_meta(meta: &Meta) -> darling::Result<Self> {
+        let mut function = Bounded::<Expr>::from_meta(meta)?;
+        if let Meta::NameValue(_) = meta {
+            let value = function.code;
+            function.code = pqs! { value.span() => |_| #value };
+        }
+        Ok(Self(function))
     }
 }

@@ -59,7 +59,7 @@ fn snapshots() {
             quote! {
                 #[optionize(default)]
                 struct Defaults {
-                    #[optionize(default = |object| object.b.unwrap_or(1))]
+                    #[optionize(default(|object| object.b.unwrap_or(1)))]
                     a: u8,
                     b: u8,
                     #[optionize(default)]
@@ -70,7 +70,7 @@ fn snapshots() {
         (
             "struct_default",
             quote! {
-                #[optionize(partial(upgradable), default = |_| Fallback { a: 1, b: 2 })]
+                #[optionize(partial(upgradable), default = Fallback { a: 1, b: 2 })]
                 struct Fallback { a: u8, #[optionize(skip)] b: u8 }
             },
         ),
@@ -107,7 +107,7 @@ fn snapshots() {
                     small: u8,
                     #[optionize(flatten, as = String, with(try_from = parse))]
                     flat: u16,
-                    #[optionize(as = String, with(try_from = parse), default = |_| 7)]
+                    #[optionize(as = String, with(try_from = parse), default = 7)]
                     defaulted: u16,
                 }
             },
@@ -169,7 +169,7 @@ fn snapshots() {
                     wide: Wide,
                     #[optionize(as = String, with(from = |raw: &String| raw.len()))]
                     length: usize,
-                    #[optionize(default = |_| 3)]
+                    #[optionize(default = 3)]
                     defaulted: u8,
                 }
             },

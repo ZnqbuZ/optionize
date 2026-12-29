@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use optionize::{
     Downgrade, Error, Load, Merge, Optionize, Patch, Retain, TryPatch, Upgrade, optionized,
@@ -14,16 +15,16 @@ struct Config {
     payload: Payload,
     #[optionize(flatten)]
     calls: Rc<RefCell<Vec<&'static str>>>,
-    #[optionize(default = |object| {
+    #[optionize(default(|object| {
         object.calls.borrow_mut().push("size");
         object.payload.as_ref().unwrap().0.len()
-    })]
+    }))]
     size: usize,
-    #[optionize(skip, default = |object| {
+    #[optionize(skip, default(|object| {
         object.calls.borrow_mut().push("skipped");
         assert!(object.size.is_none());
         object.payload.as_ref().unwrap().0.len() + 1
-    })]
+    }))]
     skipped: usize,
 }
 
@@ -59,13 +60,13 @@ fn failed_validation_does_not_run_any_defaults() {
 #[optionized]
 #[derive(Debug, PartialEq)]
 struct Values {
-    #[optionize(default = |_| true)]
+    #[optionize(default = true)]
     enabled: bool,
-    #[optionize(default = |_| 7)]
+    #[optionize(default = 7)]
     count: u32,
-    #[optionize(default = |_| String::from("fallback"))]
+    #[optionize(default = String::from("fallback"))]
     name: String,
-    #[optionize(default = |_| Some(String::from("fallback")))]
+    #[optionize(default = Some(String::from("fallback")))]
     note: Option<String>,
 }
 
@@ -132,7 +133,7 @@ struct Child {
 
 #[optionized]
 struct Parent {
-    #[optionize(nest = ChildOptional, default = |_| Child { required: String::from("child") })]
+    #[optionize(nest = ChildOptional, default = Child { required: String::from("child") })]
     child: Child,
 }
 
@@ -178,7 +179,7 @@ fn standard_defaults_only_constrain_upgrading() {
 #[optionized]
 struct Borrowed<'s> {
     source: &'s str,
-    #[optionize(default = |object| object.source.unwrap())]
+    #[optionize(default(|object| object.source.unwrap()))]
     value: &'s str,
 }
 
@@ -197,20 +198,20 @@ fn defaults_preserve_subject_lifetimes() {
 #[optionized]
 #[optionize(object = models::Single)]
 struct ExternalObject {
-    #[optionize(default = |_| true)]
+    #[optionize(default = true)]
     enabled: bool,
-    #[optionize(default = |object| if object.enabled == Some(false) { "disabled" } else { "enabled" }.into())]
+    #[optionize(default(|object| if object.enabled == Some(false) { "disabled" } else { "enabled" }.into()))]
     label: String,
 }
 
 #[optionized]
 #[optionize(subject = models::Subject, partial(upgradable))]
 struct ExternalSubjectPatch {
-    #[optionize(default = |_| true)]
+    #[optionize(default = true)]
     enabled: Option<bool>,
     #[optionize(default)]
     count: Option<u32>,
-    #[optionize(default = label)]
+    #[optionize(default(label))]
     label: Option<String>,
     #[optionize(skip, default)]
     optional: Option<u32>,
@@ -246,9 +247,9 @@ fn defaults_support_both_external_mapping_directions_and_named_functions() {
 #[optionized]
 #[optionize(partial(upgradable))]
 struct Tuple(
-    #[optionize(default = |object| object.1.as_deref().map_or(0, str::len))] usize,
+    #[optionize(default(|object| object.1.as_deref().map_or(0, str::len)))] usize,
     String,
-    #[optionize(skip, default = |object| object.0.unwrap_or(9))] usize,
+    #[optionize(skip, default(|object| object.0.unwrap_or(9)))] usize,
 );
 
 #[test]
@@ -263,10 +264,10 @@ fn tuple_defaults_use_compacted_object_indices() {
 struct Counted {
     #[optionize(flatten)]
     calls: Rc<Cell<u32>>,
-    #[optionize(default = |object| {
+    #[optionize(default(|object| {
         object.calls.set(object.calls.get() + 1);
         7
-    })]
+    }))]
     value: u32,
 }
 
@@ -364,10 +365,10 @@ mod shared_state {
     struct Parent {
         #[optionize(nest = Object)]
         child: u32,
-        #[optionize(default = |object| {
+        #[optionize(default(|object| {
             object.child.as_ref().unwrap().value.set(None);
             true
-        })]
+        }))]
         enabled: bool,
     }
 
@@ -398,7 +399,7 @@ mod shared_state {
 struct Server {
     host: String,
     port: u16,
-    #[optionize(default = |_| 3)]
+    #[optionize(default = 3)]
     retries: u8,
     #[optionize(flatten)]
     verbose: bool,
@@ -458,14 +459,14 @@ fn struct_defaults_still_validate_supplied_children() {
 }
 
 #[optionized]
-#[optionize(default = |object| {
+#[optionize(default(|object| {
     object.calls.set(object.calls.get() + 1);
     Lazy {
         calls: object.calls.clone(),
         first: 1,
         second: object.first.map_or(2, |first| first * 10),
     }
-})]
+}))]
 struct Lazy {
     #[optionize(flatten)]
     calls: Rc<Cell<u32>>,
@@ -474,7 +475,7 @@ struct Lazy {
 }
 
 #[test]
-fn struct_default_callbacks_run_once_only_when_a_field_is_missing() {
+fn struct_defaults_run_once_only_when_a_field_is_missing() {
     let calls = Rc::new(Cell::new(0));
     for (first, second, expected, total) in [
         (Some(3), Some(4), (3, 4), 0),
@@ -498,7 +499,7 @@ fn struct_default_callbacks_run_once_only_when_a_field_is_missing() {
 #[optionize(
     subject = models::Subject,
     partial(upgradable),
-    default = |_| models::Subject {
+    default = models::Subject {
         enabled: true,
         count: 1,
         label: String::from("subject"),
@@ -509,7 +510,7 @@ struct SubjectPatch {
     enabled: Option<bool>,
     #[optionize(name = "count")]
     amount: Option<u32>,
-    #[optionize(default = |_| String::from("own"))]
+    #[optionize(default = String::from("own"))]
     label: Option<String>,
     #[optionize(skip)]
     optional: Option<u32>,
@@ -518,7 +519,7 @@ struct SubjectPatch {
 #[optionized]
 #[optionize(default)]
 #[derive(Debug, PartialEq)]
-struct Pair(u32, #[optionize(default = |_| 7)] u32, String);
+struct Pair(u32, #[optionize(default = 7)] u32, String);
 
 impl Default for Pair {
     fn default() -> Self {
@@ -583,11 +584,11 @@ fn struct_defaults_only_constrain_upgrading() {
 }
 
 #[optionized]
-#[optionize(default = |_| unreachable!("every field has its own default"))]
+#[optionize(default = unreachable!("every field has its own default"))]
 struct Covered {
     #[optionize(flatten)]
     flag: bool,
-    #[optionize(default = |_| 1)]
+    #[optionize(default = 1)]
     value: u32,
 }
 
@@ -607,4 +608,74 @@ fn struct_defaults_without_dependent_fields_are_never_called() {
     assert!(covered.flag);
     assert_eq!(covered.value, 1);
     let _ = UnitOptional.upgrade().unwrap();
+}
+
+/// The value in `default = value` is always the default itself, even if it is a function: it is
+/// not called then.
+#[test]
+fn values_have_the_type_of_the_field() {
+    fn double(value: u32) -> u32 {
+        value * 2
+    }
+
+    #[optionized]
+    struct Values {
+        #[optionize(default = "text")]
+        text: &'static str,
+        #[optionize(default = |value| value + 1)]
+        closure: fn(u32) -> u32,
+        #[optionize(default = double)]
+        function: fn(u32) -> u32,
+        #[optionize(default = 1..3)]
+        range: std::ops::Range<u32>,
+        #[optionize(default = &[1, 2])]
+        slice: &'static [u32],
+        #[optionize(default = if cfg!(test) { 4 } else { 5 } + 1)]
+        operation: u32,
+    }
+
+    let values = ValuesOptional {
+        text: None,
+        closure: None,
+        function: None,
+        range: None,
+        slice: None,
+        operation: None,
+    }
+    .upgrade()
+    .unwrap();
+    assert_eq!(values.text, "text");
+    assert_eq!((values.closure)(1), 2);
+    assert_eq!((values.function)(2), 4);
+    assert_eq!((values.range, values.slice), (1..3, &[1, 2][..]));
+    assert_eq!(values.operation, 5);
+}
+
+#[test]
+fn values_are_only_evaluated_for_missing_fields() {
+    static EVALUATED: AtomicUsize = AtomicUsize::new(0);
+
+    #[optionized]
+    #[optionize(default = Counted { first: count(10), second: count(10) })]
+    struct Counted {
+        #[optionize(default = count(1))]
+        first: usize,
+        second: usize,
+    }
+
+    fn count(value: usize) -> usize {
+        EVALUATED.fetch_add(1, Ordering::SeqCst) + value
+    }
+
+    let upgrade = |first, second| {
+        let counted = CountedOptional { first, second }.upgrade().unwrap();
+        (counted.first, counted.second)
+    };
+    assert_eq!(upgrade(Some(5), Some(6)), (5, 6));
+    assert_eq!(EVALUATED.load(Ordering::SeqCst), 0);
+    assert_eq!(upgrade(None, Some(6)), (1, 6));
+    assert_eq!(EVALUATED.load(Ordering::SeqCst), 1);
+    // The default of the struct is computed first, and only once. The default of the field
+    // comes after it.
+    assert_eq!(upgrade(None, None), (4, 12));
 }

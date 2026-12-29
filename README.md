@@ -115,7 +115,7 @@ use optionize::{optionized, Merge, Upgrade};
 #[optionize(attrs(derive(Default)))]
 struct Config {
     host: String,
-    #[optionize(default = |_| 8080)]
+    #[optionize(default = 8080)]
     port: u16,
 }
 

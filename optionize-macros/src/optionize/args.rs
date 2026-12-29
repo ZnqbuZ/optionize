@@ -10,7 +10,7 @@ use syn::{Expr, LitStr, Type, TypePath};
 use super::common::{Bounded, Crate};
 
 pub use attrs::AttributeArgs;
-pub use values::{KeyedValue, TypeArg};
+pub use values::{DefaultArg, KeyedValue, TypeArg};
 
 #[derive(Debug, Default, FromMeta)]
 #[darling(default)]
@@ -55,7 +55,7 @@ pub struct StructArgs {
     /// same applies to `name`.
     pub object: Option<TypeArg<Type>>,
     pub subject: Option<TypeArg<TypePath>>,
-    pub default: Option<KeyedValue<Override<Bounded<Expr>>>>,
+    pub default: Option<KeyedValue<Override<DefaultArg>>>,
 }
 
 impl StructArgs {
@@ -143,7 +143,7 @@ pub struct FieldArgs {
     pub r#as: Option<TypeArg<Type>>,
     pub with: Option<KeyedValue<WithArgs>>,
     pub skip: Flag,
-    pub default: Option<KeyedValue<Override<Bounded<Expr>>>>,
+    pub default: Option<KeyedValue<Override<DefaultArg>>>,
 }
 
 impl FieldArgs {

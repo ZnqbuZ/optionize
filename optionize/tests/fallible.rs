@@ -136,7 +136,7 @@ fn a_failed_patch_leaves_the_subject_unchanged() {
 #[optionized]
 #[derive(Debug, PartialEq)]
 struct Defaults {
-    #[optionize(as = String, with(try_from = parse_port, into = |port| port.to_string()), default = |_| 8080)]
+    #[optionize(as = String, with(try_from = parse_port, into = |port| port.to_string()), default = 8080)]
     port: u16,
 }
 

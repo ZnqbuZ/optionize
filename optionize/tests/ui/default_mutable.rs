@@ -2,7 +2,7 @@ use patches::optionized;
 
 #[optionized(crate = patches)]
 struct Config {
-    #[optionize(default = mutable_default)]
+    #[optionize(default(mutable_default))]
     value: u32,
 }
 

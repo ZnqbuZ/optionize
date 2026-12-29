@@ -13,7 +13,9 @@ use quote::{ToTokens, format_ident};
 use std::slice;
 use syn::ext::IdentExt;
 use syn::parse::Parse;
-use syn::{Attribute, Error, Expr, Member, Path, Result, WherePredicate, parse_quote, parse2};
+use syn::{
+    Attribute, Error, Expr, Member, Meta, Path, Result, WherePredicate, parse_quote, parse2,
+};
 
 use super::NAME;
 
@@ -128,12 +130,21 @@ pub struct Bounded<Code> {
     pub code: Code,
 }
 
-impl<Code: From<Expr>> FromMeta for Bounded<Code> {
-    fn from_expr(expr: &Expr) -> darling::Result<Self> {
-        Ok(Self {
-            bounds: Vec::new(),
-            code: expr.clone().into(),
-        })
+/// Accepts `key = code` and `key(code)`.
+impl<Code: Parse + From<Expr>> FromMeta for Bounded<Code> {
+    fn from_meta(meta: &Meta) -> darling::Result<Self> {
+        match meta {
+            Meta::List(list) => Ok(Self {
+                bounds: Vec::new(),
+                code: list.parse_args()?,
+            }),
+            Meta::NameValue(value) => Ok(Self {
+                bounds: Vec::new(),
+                code: value.value.clone().into(),
+            }),
+            Meta::Path(_) => Err(darling::Error::unsupported_format("word")),
+        }
+        .map_err(|error: darling::Error| error.with_span(meta))
     }
 }
 
