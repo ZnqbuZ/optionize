@@ -1611,6 +1611,7 @@ pub use upgrade::{Downgrade, Upgrade};
 pub mod __private {
     pub use optionize_macros::{Helper, Prepare, discard, expand};
 
+    pub use crate::error::Failures;
     pub use crate::types::{Object, Optional, Subject};
 
     pub mod field {

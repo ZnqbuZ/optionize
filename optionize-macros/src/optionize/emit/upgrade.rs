@@ -24,26 +24,14 @@ impl Mapping {
                 // `validate` takes a reference to the object. If the object is borrowed, it is
                 // a reference itself, so `validate` takes a reference to a reference.
                 let borrow = self.ownership.borrow(field.span);
-                let report = field.report(q! { error });
-                q! {
-                    if let ::core::result::Result::Err(error) = #validate(#borrow value) {
-                        failed = true;
-                        #report
-                    }
-                }
+                field.fail("nested", Some(q! { #validate(#borrow value) }))
             });
-            let absent = field.default.is_none().then(|| {
-                let error = field.error(q! { Missing });
-                q! {
-                    failed = true;
-                    errors.push(#error);
-                }
-            });
+            let absent = field.default.is_none().then(|| field.fail("missing", None));
             let value = field.get(q! { & }, q! { self });
             q! {
                 match #value {
-                    Option::Some(value) => { #present }
-                    Option::None => { #absent }
+                    Option::Some(value) => { #present; }
+                    Option::None => { #absent; }
                 }
             }
         });
@@ -137,7 +125,9 @@ impl Mapping {
 
         span!(self.span);
         let Types {
-            Subject, Source, ..
+            Subject,
+            Object,
+            Source,
         } = &self.types;
         self.implement(
             &self.params.source,
@@ -167,25 +157,19 @@ impl Mapping {
                     type UpgradeErrors = #krate::ErrorCollection;
                     #[inline]
                     fn validate<#_Subject: #krate::Same<#Subject>>(&self) -> ::core::result::Result<(), Self::UpgradeErrors> {
-                        let mut failed = false;
-                        let mut errors = #krate::ErrorCollection::default();
+                        let mut failures = #krate::__private::Failures::of::<#Subject, #Object>();
                         #(#validate)*
-                        if !failed {
-                            ::core::result::Result::Ok(())
-                        } else {
-                            ::core::result::Result::Err(errors)
-                        }
+                        #krate::__private::Failures::finish(failures)
                     }
                     #[inline]
                     fn upgrade<#_Subject: #krate::Same<#Subject>>(self) -> ::core::result::Result<#Subject, Self::UpgradeErrors> {
                         <Self as #krate::Upgrade<#Subject>>::validate(&self)?;
                         #fallback
                         #(#defaults)*
-                        let mut failed = false;
-                        let mut errors = #krate::ErrorCollection::default();
+                        let mut failures = #krate::__private::Failures::of::<#Subject, #Object>();
                         #(#upgrade)*
                         let (#(Option::Some(#locals),)*) = (#(#locals,)*) else {
-                            return ::core::result::Result::Err(errors);
+                            return ::core::result::Result::Err(::core::convert::Into::into(failures));
                         };
                         ::core::result::Result::Ok(#_Subject::Type { #(#fields)* })
                     }

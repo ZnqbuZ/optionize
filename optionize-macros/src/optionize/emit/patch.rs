@@ -73,7 +73,9 @@ impl Mapping {
 
         span!(self.span);
         let Types {
-            Subject, Source, ..
+            Subject,
+            Object,
+            Source,
         } = &self.types;
         let Staged = &self.hidden.Staged;
         let (impl_generics, type_generics, _) = self.params.source.split_for_impl();
@@ -108,13 +110,10 @@ impl Mapping {
                     type PatchErrors = #krate::ErrorCollection;
                     #[inline]
                     fn stage(self, subject: &#Subject) -> ::core::result::Result<Self::Staged, Self::PatchErrors> {
-                        let mut failed = false;
-                        let mut errors = #krate::ErrorCollection::default();
+                        let mut failures = #krate::__private::Failures::of::<#Subject, #Object>();
                         #(#stage)*
                         // Only return the errors after all fields, to report all of them.
-                        if failed {
-                            return ::core::result::Result::Err(errors);
-                        }
+                        #krate::__private::Failures::finish(failures)?;
                         ::core::result::Result::Ok(#Staged {
                             #(#locals: #locals,)*
                             __marker: ::core::marker::PhantomData,

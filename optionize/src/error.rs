@@ -289,6 +289,85 @@ impl Extend<Error> for ErrorCollection {
     }
 }
 
+/// Collects the errors of the fields of one object, so that generated code can report all of them
+/// and not only the first one. `Upgrade` and `TryPatch` use it.
+///
+/// The methods [`missing`](Self::missing), [`converted`](Self::converted), and
+/// [`nested`](Self::nested) correspond to the variants of [`ErrorKind`].
+#[doc(hidden)]
+pub struct Failures {
+    ty: TypeInfo,
+    /// `None` as long as no field has failed. An empty collection means that one has failed, but
+    /// without any error. A nested object that is written by hand can do that.
+    errors: Option<ErrorCollection>,
+}
+
+impl Failures {
+    #[inline]
+    pub fn of<Subject: ?Sized, Object: ?Sized>() -> Self {
+        Self {
+            ty: TypeInfo::of::<Subject, Object>(),
+            errors: None,
+        }
+    }
+
+    fn add(&mut self, field: FieldInfo, kinds: impl IntoIterator<Item = ErrorKind>) {
+        let ty = self.ty;
+        self.errors
+            .get_or_insert_default()
+            .extend(kinds.into_iter().map(|kind| Error { ty, field, kind }));
+    }
+
+    /// Adds the error that the object has no value for `field`.
+    pub fn missing(&mut self, field: FieldInfo) {
+        self.add(field, [ErrorKind::Missing]);
+    }
+
+    /// Returns the value that the conversion of `field` has returned. If it has returned an
+    /// error, this adds it, and returns `None`.
+    pub fn converted<Value>(
+        &mut self,
+        field: FieldInfo,
+        result: Result<Value, impl Into<Box<dyn core::error::Error + Send + Sync>>>,
+    ) -> Option<Value> {
+        result
+            .map_err(|error| self.add(field, [ErrorKind::Convert(error.into())]))
+            .ok()
+    }
+
+    /// Does the same as [`converted`](Self::converted) for the result of a nested object, which
+    /// can contain several errors.
+    pub fn nested<Value>(
+        &mut self,
+        field: FieldInfo,
+        result: Result<
+            Value,
+            impl IntoIterator<Item: Into<Box<dyn core::error::Error + Send + Sync>>>,
+        >,
+    ) -> Option<Value> {
+        result
+            .map_err(|errors| {
+                let errors = errors.into_iter().map(Into::into);
+                self.add(field, errors.map(ErrorKind::Nested));
+            })
+            .ok()
+    }
+
+    /// Returns the errors, or `Ok` if no field has failed.
+    #[inline]
+    pub fn finish(self) -> Result<(), ErrorCollection> {
+        self.errors.map_or(Ok(()), Err)
+    }
+}
+
+/// For code that already knows that a field has failed.
+impl From<Failures> for ErrorCollection {
+    #[inline]
+    fn from(failures: Failures) -> Self {
+        failures.errors.unwrap_or_default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

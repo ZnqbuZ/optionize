@@ -278,3 +278,46 @@ fn generated_names_avoid_those_in_templates() {
     let config = patch.upgrade().unwrap();
     assert_eq!((config.child.port, config.other.port), (80, 81));
 }
+
+/// Every type has the methods of the trait `Anything`, and they take `self`. In
+/// `errors.push(error)`, the compiler would prefer this `push` to the one of `Vec`, which takes
+/// `&mut self`. So generated code has to call such methods by their path.
+#[test]
+fn generated_calls_avoid_methods_of_traits_in_scope() {
+    use optionize::{TryLoad, optionized};
+
+    #[expect(dead_code)]
+    trait Anything: Sized {
+        fn push<Value>(self, _: Value) {}
+        fn extend<Values>(self, _: Values) {}
+        fn missing<Field>(self, _: Field) {}
+        fn converted<Field, Value>(self, _: Field, _: Value) {}
+        fn nested<Field, Value>(self, _: Field, _: Value) {}
+        fn finish(self) {}
+    }
+    impl<Any> Anything for Any {}
+
+    #[optionized]
+    struct Child {
+        #[optionize(as = i64, with(try_from, into = i64::from))]
+        small: u8,
+    }
+    #[optionized]
+    struct Parent {
+        #[optionize(nest)]
+        child: Child,
+        port: u16,
+    }
+
+    let patch = || ParentOptional {
+        child: Some(ChildOptional { small: Some(300) }),
+        port: None,
+    };
+    assert_eq!(patch().validate().unwrap_err().len(), 1);
+    let mut parent = Parent {
+        child: Child { small: 1 },
+        port: 2,
+    };
+    assert_eq!(parent.try_load(patch()).unwrap_err().len(), 1);
+    assert_eq!((parent.child.small, parent.port), (1, 2));
+}
