@@ -46,6 +46,7 @@ CASES = {
     "downgrade_one_way": ("trait bound `u64: From<Duration>` was not satisfied", "downgrade"),
     "nullable_load": ("the method `load` exists for struct `Config`, but its trait bounds were not satisfied", "load"),
     "retain_incomparable": ("can't compare `Connection` with `Connection`", "current"),
+    "upgrade_partial": ("`ConfigOptional` cannot be upgraded to `Config`", "patch"),
     "retain_unrelated": ("`ConfigOptional` cannot be compared with `u16`", "port"),
     "nest_unknown": ("the object of `Child` is unknown", "[optionize(nest)]"),
     "nest_unknown_subject": ("the subject of `ChildPatch` is unknown", "#"),

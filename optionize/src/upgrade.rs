@@ -113,7 +113,7 @@ use crate::Same;
 /// Patch { value: Some(7) }.validate::<Config<String>>().unwrap();
 /// ```
 #[diagnostic::on_unimplemented(
-    message = "The type `{Self}` cannot be upgraded to `{Subject}`",
+    message = "`{Self}` cannot be upgraded to `{Subject}`",
     label = "lacks upgrade logic",
     note = "`{Self}` has no upgrade logic when its struct is annotated with `#[optionize(partial)]`"
 )]
