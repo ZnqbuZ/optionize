@@ -682,6 +682,12 @@
 //! earlier clear keeps only the patch. A child that exists is then patched instead of
 //! replaced.
 //!
+//! ### Recursive structs
+//!
+//! A struct cannot nest itself, whether directly or through other structs, since each of its
+//! implementations would then require itself. Without `nest`, a field such as
+//! `next: Option<Box<Node>>` is updated as a whole.
+//!
 //! ## Converted fields
 //!
 //! `as = Type` maps a field to a different type in the generated object, such as a
