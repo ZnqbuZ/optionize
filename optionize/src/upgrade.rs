@@ -1,41 +1,3 @@
-/// Turns a complete subject into an object that has an update for every field. This is the
-/// opposite of [`Upgrade`].
-///
-/// The macro implements this trait for the object if every field can be converted into the type
-/// that the object has for it, and if every nested object implements this trait as well. The
-/// subject does not implement it, but has the method [`downgrade`](Downgrade::downgrade):
-///
-/// ```compile_fail,E0277
-/// use optionize::{optionized, Optionize};
-/// #[optionized]
-/// struct Config { enabled: bool }
-/// fn accept_partial<Patch: Optionize<Config>>(_: Patch) {}
-/// accept_partial(ConfigOptional { enabled: Some(true) });
-/// accept_partial(Config { enabled: true });
-/// ```
-pub trait Optionize<Subject>: Sized {
-    /// Moves the fields of the subject into an object.
-    ///
-    /// An ordinary field becomes `Some`, and a flattened field stays as it is. Nested structs
-    /// are turned into their objects as well. Skipped fields are dropped.
-    fn optionize(subject: Subject) -> Self;
-}
-
-/// Does the same as [`Optionize`], but is called on the subject: `subject.downgrade()` instead
-/// of `Object::optionize(subject)`.
-///
-/// The macro implements this trait for every subject. If the subject has only one object,
-/// `subject.downgrade()` infers it.
-pub trait Downgrade<Object>: Sized {
-    /// Turns `self` into an object. See [`optionize`](Optionize::optionize).
-    fn downgrade(self) -> Object
-    where
-        Object: Optionize<Self>,
-    {
-        Object::optionize(self)
-    }
-}
-
 /// Turns an object into the complete subject, if no required field is missing.
 ///
 /// The macro implements this trait for the object unless the struct has the option `partial`
@@ -177,4 +139,42 @@ pub trait Upgrade<Subject>: Sized {
     /// contains a `Cell` or the like. If the nested object is then no longer complete, this is
     /// reported as an error of its field.
     fn upgrade(self) -> Result<Subject, Self::UpgradeErrors>;
+}
+
+/// Turns a complete subject into an object that has an update for every field. This is the
+/// opposite of [`Upgrade`].
+///
+/// The macro implements this trait for the object if every field can be converted into the type
+/// that the object has for it, and if every nested object implements this trait as well. The
+/// subject does not implement it, but has the method [`downgrade`](Downgrade::downgrade):
+///
+/// ```compile_fail,E0277
+/// use optionize::{optionized, Optionize};
+/// #[optionized]
+/// struct Config { enabled: bool }
+/// fn accept_partial<Patch: Optionize<Config>>(_: Patch) {}
+/// accept_partial(ConfigOptional { enabled: Some(true) });
+/// accept_partial(Config { enabled: true });
+/// ```
+pub trait Optionize<Subject>: Sized {
+    /// Moves the fields of the subject into an object.
+    ///
+    /// An ordinary field becomes `Some`, and a flattened field stays as it is. Nested structs
+    /// are turned into their objects as well. Skipped fields are dropped.
+    fn optionize(subject: Subject) -> Self;
+}
+
+/// Does the same as [`Optionize`], but is called on the subject: `subject.downgrade()` instead
+/// of `Object::optionize(subject)`.
+///
+/// The macro implements this trait for every subject. If the subject has only one object,
+/// `subject.downgrade()` infers it.
+pub trait Downgrade<Object>: Sized {
+    /// Turns `self` into an object. See [`optionize`](Optionize::optionize).
+    fn downgrade(self) -> Object
+    where
+        Object: Optionize<Self>,
+    {
+        Object::optionize(self)
+    }
 }

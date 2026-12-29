@@ -1258,17 +1258,17 @@ mod tests;
 #[doc = include_str!("../../README.md")]
 mod readme {}
 
-mod convert;
 mod error;
 mod merge;
 mod patch;
 mod retain;
+mod upgrade;
 
-pub use convert::{Downgrade, Optionize, Upgrade};
 pub use error::{Error, ErrorCollection, FieldInfo, TypeInfo};
 pub use merge::Merge;
 pub use patch::{Load, Patch, TryPatch};
 pub use retain::{Retain, Schema};
+pub use upgrade::{Downgrade, Optionize, Upgrade};
 
 #[doc(hidden)]
 pub mod __private {
