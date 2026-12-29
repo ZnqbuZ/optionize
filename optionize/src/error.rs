@@ -5,25 +5,20 @@ use core::error::Error as _;
 use core::fmt::{self, Display};
 use core::ops::{Deref, DerefMut};
 
-#[derive(Debug)]
-pub enum FieldInfo {
-    Identical(&'static str),
-    Renamed {
-        original: &'static str,
-        optionized: &'static str,
-    },
+/// The names of a field in the subject and in the object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FieldInfo {
+    pub subject: &'static str,
+    pub object: &'static str,
 }
 
 impl Display for FieldInfo {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Identical(name) => write!(f, "`{}`", name),
-            Self::Renamed {
-                original,
-                optionized,
-            } => {
-                write!(f, "optionized `{}` -> original `{}`", optionized, original)
-            }
+        let Self { subject, object } = self;
+        if subject == object {
+            write!(f, "`{subject}`")
+        } else {
+            write!(f, "optionized `{object}` -> original `{subject}`")
         }
     }
 }
@@ -235,7 +230,10 @@ mod tests {
                 subject: "Config",
                 object: "ConfigOptional",
             },
-            field: FieldInfo::Identical(field),
+            field: FieldInfo {
+                subject: field,
+                object: field,
+            },
         }
     }
 
@@ -245,9 +243,9 @@ mod tests {
             subject: "Config",
             object: "ConfigOptional",
         };
-        let field = FieldInfo::Renamed {
-            original: "enabled",
-            optionized: "active",
+        let field = FieldInfo {
+            subject: "enabled",
+            object: "active",
         };
         assert_eq!(ty.to_string(), "`ConfigOptional` -> `Config`");
         assert_eq!(
@@ -276,7 +274,10 @@ mod tests {
                 subject: "Config",
                 object: "ConfigOptional",
             },
-            field: FieldInfo::Identical("addr"),
+            field: FieldInfo {
+                subject: "addr",
+                object: "addr",
+            },
             source: Box::new(missing("inner")),
         };
         assert_eq!(
@@ -301,7 +302,10 @@ mod tests {
         fn nested(subject: &'static str, object: &'static str, source: Error) -> Error {
             Error::Nested {
                 ty: TypeInfo { subject, object },
-                field: FieldInfo::Identical("child"),
+                field: FieldInfo {
+                    subject: "child",
+                    object: "child",
+                },
                 source: Box::new(source),
             }
         }
@@ -310,7 +314,10 @@ mod tests {
                 subject: "Leaf",
                 object: "LeafOptional",
             },
-            field: FieldInfo::Identical("port"),
+            field: FieldInfo {
+                subject: "port",
+                object: "port",
+            },
             source: Box::new("http".parse::<u16>().unwrap_err()),
         };
         let deep = |error| {
@@ -347,15 +354,18 @@ mod tests {
             missing("last"),
             Error::Nested {
                 ty: alpha,
-                field: FieldInfo::Renamed {
-                    original: "nested",
-                    optionized: "child",
+                field: FieldInfo {
+                    subject: "nested",
+                    object: "child",
                 },
                 source: Box::new(missing("value")),
             },
             Error::Missing {
                 ty: alpha,
-                field: FieldInfo::Identical("name"),
+                field: FieldInfo {
+                    subject: "name",
+                    object: "name",
+                },
             },
         ]);
         assert_eq!(
@@ -373,7 +383,10 @@ mod tests {
         assert!(matches!(
             errors.first(),
             Some(Error::Missing {
-                field: FieldInfo::Identical("last"),
+                field: FieldInfo {
+                    subject: "last",
+                    object: "last"
+                },
                 ..
             })
         ));
@@ -404,7 +417,7 @@ mod tests {
         for name in ["first", "second", "third"] {
             assert!(matches!(errors.next(), Some(Error::Missing {
                 ty: TypeInfo { subject: "Config", object: "RenamedOptional" },
-                field: FieldInfo::Identical(field),
+                field: FieldInfo { subject: field, .. },
             }) if field == name));
         }
         assert!(errors.next().is_none());

@@ -182,7 +182,11 @@ fn validate_reports_qualified_object_paths() {
         let [
             Error::Missing {
                 ty,
-                field: FieldInfo::Identical("value"),
+                field:
+                    FieldInfo {
+                        subject: "value",
+                        object: "value",
+                    },
             },
         ] = errors.errors.as_slice()
         else {

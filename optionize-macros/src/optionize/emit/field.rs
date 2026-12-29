@@ -38,16 +38,11 @@ impl FieldView<'_> {
             self.member.subject.to_string(),
             self.member.object.to_string(),
         );
-        let field = if subject == object {
-            q! { #krate::FieldInfo::Identical(#subject) }
-        } else {
-            q! { #krate::FieldInfo::Renamed { original: #subject, optionized: #object } }
-        };
         let source = source.map(|source| q! { source: #source, });
         q! {
             #krate::Error::#kind {
                 ty: #ty,
-                field: #field,
+                field: #krate::FieldInfo { subject: #subject, object: #object },
                 #source
             }
         }

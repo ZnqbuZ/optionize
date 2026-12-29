@@ -31,7 +31,7 @@ fn converted(errors: &ErrorCollection) -> Vec<&'static str> {
         .iter()
         .map(|error| match error {
             Error::Convert {
-                field: FieldInfo::Identical(name),
+                field: FieldInfo { subject: name, .. },
                 ..
             } => *name,
             other => panic!("unexpected error: {other}"),
@@ -209,9 +209,9 @@ fn renamed_fields_report_both_names() {
     assert!(matches!(
         &errors[0],
         Error::Convert {
-            field: FieldInfo::Renamed {
-                original: "port",
-                optionized: "address"
+            field: FieldInfo {
+                subject: "port",
+                object: "address"
             },
             ..
         }
@@ -260,11 +260,20 @@ fn a_failing_fallible_nest_leaves_the_whole_tree_unchanged() {
     let Error::Nested { field, source, .. } = &errors[0] else {
         panic!("expected a nested error");
     };
-    assert!(matches!(field, FieldInfo::Identical("child")));
+    assert!(matches!(
+        field,
+        FieldInfo {
+            subject: "child",
+            object: "child"
+        }
+    ));
     assert!(matches!(
         source.downcast_ref::<Error>(),
         Some(Error::Convert {
-            field: FieldInfo::Identical("port"),
+            field: FieldInfo {
+                subject: "port",
+                object: "port"
+            },
             ..
         })
     ));

@@ -431,9 +431,9 @@ fn validate_reports_all_missing_fields_with_original_and_generated_names() {
     assert!(matches!(errors.as_slice(), [
         Error::Missing {
             ty: first,
-            field: FieldInfo::Renamed { original: "value", optionized: "renamed_value" },
+            field: FieldInfo { subject: "value", object: "renamed_value" },
         },
-        Error::Missing { ty: second, field: FieldInfo::Identical("other") },
+        Error::Missing { ty: second, field: FieldInfo { subject: "other", object: "other" } },
     ] if *first == ty && *second == ty));
     assert_eq!(patch.upgrade().unwrap_err().to_string(), errors.to_string());
 }
@@ -450,7 +450,10 @@ fn validate_requires_nullable_fields_but_accepts_explicit_clears() {
     assert!(matches!(
         errors.as_slice(),
         [Error::Missing {
-            field: FieldInfo::Identical("optional"),
+            field: FieldInfo {
+                subject: "optional",
+                object: "optional"
+            },
             ..
         }]
     ));
@@ -481,12 +484,12 @@ fn validate_reports_every_nested_error_and_preserves_source_chains() {
         ("flattened", "second"),
     ]) {
         assert!(
-            matches!(error, Error::Nested { ty, field: FieldInfo::Identical(field), .. }
+            matches!(error, Error::Nested { ty, field: FieldInfo { subject: field, .. }, .. }
             if ty.subject == "Outer" && ty.object == "OuterOptional" && *field == parent)
         );
         let source = error.source().unwrap().downcast_ref::<Error>().unwrap();
         assert!(
-            matches!(source, Error::Missing { ty, field: FieldInfo::Identical(field) }
+            matches!(source, Error::Missing { ty, field: FieldInfo { subject: field, .. } }
             if ty.subject == "Inner" && ty.object == "InnerOptional" && *field == child)
         );
         assert!(source.source().is_none());
@@ -498,11 +501,17 @@ fn validate_reports_every_nested_error_and_preserves_source_chains() {
         errors.as_slice(),
         [
             Error::Missing {
-                field: FieldInfo::Identical("nested"),
+                field: FieldInfo {
+                    subject: "nested",
+                    object: "nested"
+                },
                 ..
             },
             Error::Nested {
-                field: FieldInfo::Identical("flattened"),
+                field: FieldInfo {
+                    subject: "flattened",
+                    object: "flattened"
+                },
                 ..
             },
         ]

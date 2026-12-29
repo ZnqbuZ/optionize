@@ -42,7 +42,7 @@ fn converted(errors: &optionize::ErrorCollection) -> Vec<&'static str> {
         .iter()
         .map(|error| match error {
             Error::Convert {
-                field: FieldInfo::Identical(name),
+                field: FieldInfo { subject: name, .. },
                 ..
             } => *name,
             other => panic!("unexpected error: {other}"),

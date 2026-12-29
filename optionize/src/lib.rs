@@ -1136,7 +1136,7 @@
 //! let errors = patch.validate().unwrap_err();
 //! assert_eq!(errors.len(), 2);
 //! assert!(errors.iter().any(|error| matches!(error,
-//!     Error::Missing { field: FieldInfo::Renamed { original: "name", optionized: "label" }, .. }
+//!     Error::Missing { field: FieldInfo { subject: "name", object: "label" }, .. }
 //! )));
 //! let nested = errors.iter().find(|error| matches!(error, Error::Nested { .. })).unwrap();
 //! assert!(std::error::Error::source(nested).is_some());
@@ -1155,8 +1155,9 @@
 //! ```
 //!
 //! Each error identifies the subject/object mapping through [`TypeInfo`] and the
-//! field through [`FieldInfo`], including both names when renamed. A nested error
-//! wraps an individual child error accessible through [`core::error::Error::source`].
+//! field through [`FieldInfo`], which has its names in the subject and in the object. A
+//! nested error wraps an individual child error accessible through
+//! [`core::error::Error::source`].
 //!
 //! ## Crate paths
 //!
